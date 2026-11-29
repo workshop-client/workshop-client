@@ -104,6 +104,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "jni-sys"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c6377a88cb3910bee9b0fa88d4f42e1d2da8e79915598f65fb0c7ee14c878af2"
+dependencies = [
+ "jni-sys-macros",
+]
+
+[[package]]
+name = "jni-sys-macros"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "38c0b942f458fe50cdac086d2f946512305e5631e720728f2a61aabcd47a6264"
+dependencies = [
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -166,6 +185,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "phoenix-ui-mobile"
+version = "0.1.0"
+source = "git+https://github.com/sunbird-tools/sunbird?rev=8559cbeeea56a430605217b065a7f020ff72fe4b#8559cbeeea56a430605217b065a7f020ff72fe4b"
+dependencies = [
+ "flub",
+ "phoenix-wire",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "phoenix-wire"
+version = "0.1.0"
+source = "git+https://github.com/sunbird-tools/sunbird?rev=8559cbeeea56a430605217b065a7f020ff72fe4b#8559cbeeea56a430605217b065a7f020ff72fe4b"
+dependencies = [
+ "flub",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -210,7 +248,7 @@ checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -251,10 +289,21 @@ dependencies = [
 [[package]]
 name = "sunhook-sys"
 version = "0.1.0"
-source = "git+https://github.com/sunbird-tools/sunhook#001f748b751b8a05845f609b8d5dfbe505fe73ea"
+source = "git+https://github.com/sunbird-tools/sunhook#c95fa167783417f4a0df8de804d8dc273ee222f6"
 dependencies = [
  "cc",
  "libc",
+]
+
+[[package]]
+name = "syn"
+version = "2.0.119"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "unicode-ident",
 ]
 
 [[package]]
@@ -378,9 +427,13 @@ name = "workshop-client"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "jni-sys",
  "libc",
+ "memchr",
  "phoenix-hook",
  "phoenix-sigs",
+ "phoenix-ui-mobile",
+ "phoenix-wire",
  "serde",
  "serde_json",
  "wasmi",

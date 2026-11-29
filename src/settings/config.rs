@@ -25,13 +25,51 @@ impl Default for Config {
         }
     }
 }
-fn path() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config")
+#[cfg(target_os = "android")]
+pub fn app_dir() -> PathBuf {
+    let package = std::fs::read("/proc/self/cmdline")
+        .ok()
+        .and_then(|bytes| {
+            let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+            std::str::from_utf8(&bytes[..end])
+                .ok()
+                .map(|s| s.split(':').next().unwrap_or(s).to_owned())
         })
-        .join("workshop-client/settings.json")
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "com.discord.workshop".to_owned());
+    PathBuf::from("/data/data").join(package).join("files")
+}
+
+pub fn data_dir() -> PathBuf {
+    #[cfg(target_os = "android")]
+    {
+        app_dir().join("workshop")
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share")
+            })
+            .join("workshop-client")
+    }
+}
+
+fn path() -> PathBuf {
+    #[cfg(target_os = "android")]
+    {
+        data_dir().join("settings.json")
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config")
+            })
+            .join("workshop-client/settings.json")
+    }
 }
 static CONFIG: LazyLock<Mutex<Config>> = LazyLock::new(|| {
     Mutex::new(

@@ -1,9 +1,20 @@
 //! Workshop WASM host, usable standalone or from the Linux Phoenix loader.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod access;
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(target_os = "android")]
+mod android_bridge;
+#[cfg(target_os = "android")]
+mod android_http;
+#[cfg(target_os = "android")]
+mod android_settings;
 #[cfg(target_os = "linux")]
 mod loader;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(any(
+    all(target_os = "linux", target_arch = "x86_64"),
+    target_os = "android"
+))]
 mod messages;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod outgoing;
@@ -14,7 +25,6 @@ mod plugin_events;
 mod plugin_images;
 mod plugin_network;
 mod plugins;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod settings;
 use anyhow::{Context, Result, bail};
 use wasmi::{Caller, Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder};

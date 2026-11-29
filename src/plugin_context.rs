@@ -27,6 +27,9 @@ fn stored_user(files: &std::path::Path) -> Option<String> {
     accounts.next().is_none().then_some(first)
 }
 pub fn current_user() -> Value {
+    #[cfg(target_os = "android")]
+    let files = Some(crate::settings::config::app_dir());
+    #[cfg(not(target_os = "android"))]
     let files = std::env::var_os("XDG_DATA_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| {

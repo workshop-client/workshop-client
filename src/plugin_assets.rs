@@ -1,13 +1,16 @@
 //! Generic bounded image conversion/cache, served only on authenticated loopback URLs.
 use anyhow::{Context, Result, bail};
+use std::net::IpAddr;
+#[cfg(not(target_os = "android"))]
 use std::{
     collections::HashMap,
     io::{Read, Write},
-    net::{IpAddr, TcpListener, TcpStream, ToSocketAddrs},
+    net::{TcpListener, TcpStream, ToSocketAddrs},
     path::PathBuf,
     sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
+#[cfg(not(target_os = "android"))]
 struct Asset {
     url: String,
     format: String,
@@ -16,56 +19,66 @@ struct Asset {
     path: PathBuf,
     lock: Mutex<()>,
 }
+#[cfg(not(target_os = "android"))]
 struct Server {
     port: u16,
     token: String,
     assets: Mutex<HashMap<String, Arc<Asset>>>,
 }
+#[cfg(not(target_os = "android"))]
 static SERVER: OnceLock<Server> = OnceLock::new();
 pub fn start() -> Result<()> {
+    #[cfg(target_os = "android")]
+    {
+        return Ok(());
+    }
+    #[cfg(not(target_os = "android"))]
     if SERVER.get().is_some() {
         return Ok(());
     }
-    let listener = TcpListener::bind(("127.0.0.1", 0))?;
-    let mut random = [0; 16];
-    std::fs::File::open("/dev/urandom")?.read_exact(&mut random)?;
-    let token = random.iter().map(|byte| format!("{byte:02x}")).collect();
-    SERVER
-        .set(Server {
-            port: listener.local_addr()?.port(),
-            token,
-            assets: Mutex::new(HashMap::new()),
-        })
-        .map_err(|_| anyhow::anyhow!("asset server already initialized"))?;
-    let (sender, receiver) = std::sync::mpsc::sync_channel::<TcpStream>(128);
-    let receiver = Arc::new(Mutex::new(receiver));
-    for _ in 0..8 {
-        let receiver = receiver.clone();
+    #[cfg(not(target_os = "android"))]
+    {
+        let listener = TcpListener::bind(("127.0.0.1", 0))?;
+        let mut random = [0; 16];
+        std::fs::File::open("/dev/urandom")?.read_exact(&mut random)?;
+        let token = random.iter().map(|byte| format!("{byte:02x}")).collect();
+        SERVER
+            .set(Server {
+                port: listener.local_addr()?.port(),
+                token,
+                assets: Mutex::new(HashMap::new()),
+            })
+            .map_err(|_| anyhow::anyhow!("asset server already initialized"))?;
+        let (sender, receiver) = std::sync::mpsc::sync_channel::<TcpStream>(128);
+        let receiver = Arc::new(Mutex::new(receiver));
+        for _ in 0..8 {
+            let receiver = receiver.clone();
+            std::thread::Builder::new()
+                .name("workshop-image".into())
+                .spawn(move || {
+                    loop {
+                        let stream = receiver
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner())
+                            .recv();
+                        let Ok(stream) = stream else {
+                            break;
+                        };
+                        let _ = serve(stream);
+                    }
+                })?;
+        }
         std::thread::Builder::new()
-            .name("workshop-image".into())
+            .name("workshop-assets".into())
             .spawn(move || {
-                loop {
-                    let stream = receiver
-                        .lock()
-                        .unwrap_or_else(|error| error.into_inner())
-                        .recv();
-                    let Ok(stream) = stream else {
+                for stream in listener.incoming().flatten() {
+                    if sender.send(stream).is_err() {
                         break;
-                    };
-                    let _ = serve(stream);
+                    }
                 }
             })?;
+        Ok(())
     }
-    std::thread::Builder::new()
-        .name("workshop-assets".into())
-        .spawn(move || {
-            for stream in listener.incoming().flatten() {
-                if sender.send(stream).is_err() {
-                    break;
-                }
-            }
-        })?;
-    Ok(())
 }
 pub fn register(
     id: &str,
@@ -82,37 +95,50 @@ pub fn register(
     {
         bail!("unsupported image conversion");
     }
-    let server = SERVER.get().context("image service unavailable")?;
-    use std::hash::{Hash, Hasher};
-    let mut hash = std::collections::hash_map::DefaultHasher::new();
-    (3u8, id, url, format, width, height).hash(&mut hash);
-    let key = format!("{:016x}.{format}", hash.finish());
-    let base = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cache")
-        })
-        .join("workshop-client/images");
-    let mut assets = server.assets.lock().unwrap_or_else(|e| e.into_inner());
-    if assets.len() >= 4096 && !assets.contains_key(&key) {
-        bail!("image registry full");
+    #[cfg(target_os = "android")]
+    {
+        let _ = id;
+        return Ok(url.to_owned());
     }
-    assets.entry(key.clone()).or_insert_with(|| {
-        Arc::new(Asset {
-            url: url.into(),
-            format: format.into(),
-            width,
-            height,
-            path: base.join(&key),
-            lock: Mutex::new(()),
-        })
-    });
-    Ok(format!(
-        "http://127.0.0.1:{}/{}/{}",
-        server.port, server.token, key
-    ))
+    #[cfg(not(target_os = "android"))]
+    {
+        let server = SERVER.get().context("image service unavailable")?;
+        use std::hash::{Hash, Hasher};
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        (3u8, id, url, format, width, height).hash(&mut hash);
+        let key = format!("{:016x}.{format}", hash.finish());
+        let base = std::env::var_os("XDG_CACHE_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cache")
+            })
+            .join("workshop-client/images");
+        let mut assets = server.assets.lock().unwrap_or_else(|e| e.into_inner());
+        if assets.len() >= 4096 && !assets.contains_key(&key) {
+            bail!("image registry full");
+        }
+        assets.entry(key.clone()).or_insert_with(|| {
+            Arc::new(Asset {
+                url: url.into(),
+                format: format.into(),
+                width,
+                height,
+                path: base.join(&key),
+                lock: Mutex::new(()),
+            })
+        });
+        Ok(format!(
+            "http://127.0.0.1:{}/{}/{}",
+            server.port, server.token, key
+        ))
+    }
 }
 pub fn owns(url: &str) -> bool {
+    #[cfg(target_os = "android")]
+    {
+        url.starts_with("https://")
+    }
+    #[cfg(not(target_os = "android"))]
     SERVER.get().is_some_and(|server| {
         url.starts_with(&format!(
             "http://127.0.0.1:{}/{}/",
@@ -143,6 +169,7 @@ fn validate_url<'a>(url: &'a str, allowed: &[String]) -> Result<&'a str> {
     }
     Ok(authority)
 }
+#[cfg(not(target_os = "android"))]
 fn public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => {
@@ -164,6 +191,7 @@ fn public(ip: IpAddr) -> bool {
         }
     }
 }
+#[cfg(not(target_os = "android"))]
 fn convert(asset: &Asset) -> Result<Vec<u8>> {
     let _guard = asset.lock.lock().unwrap_or_else(|e| e.into_inner());
     if let Ok(bytes) = std::fs::read(&asset.path)
@@ -299,6 +327,7 @@ fn convert(asset: &Asset) -> Result<Vec<u8>> {
     let _ = std::fs::remove_file(output);
     result
 }
+#[cfg(not(target_os = "android"))]
 fn serve(mut stream: TcpStream) -> Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
@@ -396,6 +425,7 @@ fn serve(mut stream: TcpStream) -> Result<()> {
     }
     Ok(())
 }
+#[cfg(not(target_os = "android"))]
 fn byte_range(value: &str, len: usize) -> Option<(usize, usize)> {
     if len == 0 {
         return None;

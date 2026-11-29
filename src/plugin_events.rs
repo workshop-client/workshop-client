@@ -116,7 +116,11 @@ fn vm(plugin: &crate::plugins::Plugin) -> Result<Arc<Mutex<Vm>>> {
 }
 pub fn dispatch(plugin: &crate::plugins::Plugin, event: Value) -> Result<Value> {
     let vm = vm(plugin)?;
-    let mut vm = vm.try_lock().map_err(|_| anyhow::anyhow!("plugin busy"))?;
+    let mut vm = if event["type"] == "tick" {
+        vm.try_lock().map_err(|_| anyhow::anyhow!("plugin busy"))?
+    } else {
+        vm.lock().unwrap_or_else(|e| e.into_inner())
+    };
     let input = serde_json::to_vec(&event)?;
     if input.len() > MAX {
         bail!("event too large");
@@ -152,14 +156,8 @@ pub fn dispatch(plugin: &crate::plugins::Plugin, event: Value) -> Result<Value> 
     serde_json::from_slice(&output).context("invalid plugin output")
 }
 fn directory(id: &str) -> std::path::PathBuf {
-    let base = std::env::var_os("XDG_DATA_HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-                .join(".local/share")
-        });
     let id: String = id.bytes().map(|byte| format!("{byte:02x}")).collect();
-    base.join("workshop-client/plugins").join(id)
+    crate::settings::config::data_dir().join("plugins").join(id)
 }
 fn service(state: &State, request: Value) -> Result<Value> {
     match request["op"].as_str().unwrap_or("") {

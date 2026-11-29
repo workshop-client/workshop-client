@@ -9,23 +9,41 @@ static CREATE: OnceLock<GatewayHandler> = OnceLock::new();
 static READY: OnceLock<GatewayHandler> = OnceLock::new();
 static UPDATE: OnceLock<GatewayHandler> = OnceLock::new();
 pub fn install() -> anyhow::Result<()> {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     crate::access::supported_build()?;
+    let target_image = if cfg!(target_os = "android") {
+        "liblibdiscord_wasm_host.so"
+    } else {
+        "discord-phoenix"
+    };
     let image = unsafe { Image::loaded() }
         .into_iter()
-        .find(|i| i.file_name() == "discord-phoenix")
-        .ok_or_else(|| anyhow::anyhow!("Phoenix image missing"))?;
+        .find(|i| i.file_name() == target_image)
+        .ok_or_else(|| anyhow::anyhow!("Phoenix image missing ({target_image})"))?;
     let registry = GatewayRegistry::locate(&image)?;
     let mut writes = Vec::new();
-    for (name, original, detour) in [
-        ("MESSAGE_CREATE", &CREATE, created as *const () as usize),
-        ("MESSAGE_UPDATE", &UPDATE, updated as *const () as usize),
-        ("READY", &READY, ready as *const () as usize),
+    for (name, required, original, detour) in [
+        (
+            "MESSAGE_CREATE",
+            true,
+            &CREATE,
+            created as *const () as usize,
+        ),
+        (
+            "MESSAGE_UPDATE",
+            true,
+            &UPDATE,
+            updated as *const () as usize,
+        ),
+        ("READY", false, &READY, ready as *const () as usize),
     ] {
-        let entry = registry.entry(
-            registry
-                .id(name)
-                .ok_or_else(|| anyhow::anyhow!("missing {name}"))?,
-        );
+        let Some(id) = registry.id(name) else {
+            if required {
+                anyhow::bail!("missing {name}");
+            }
+            continue;
+        };
+        let entry = registry.entry(id);
         original
             .set(unsafe { std::mem::transmute::<usize, GatewayHandler>(entry.handler) })
             .map_err(|_| anyhow::anyhow!("message hooks already installed"))?;

@@ -1,5 +1,7 @@
 //! Nonblocking, bounded HTTP jobs for plugin background callbacks.
-use anyhow::{Context, Result, bail};
+#[cfg(not(target_os = "android"))]
+use anyhow::Context;
+use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -37,6 +39,17 @@ pub fn get(plugin: &str, url: &str) -> Result<Value> {
     }
     Ok(json!({"pending":true}))
 }
+#[cfg(target_os = "android")]
+fn fetch(url: &str) -> Result<Value> {
+    match crate::android_bridge::http_get(url) {
+        Ok((status, body)) => Ok(json!({"status": status, "body": body})),
+        Err(error) => {
+            crate::android::log_error(&format!("http_get failed for {url}: {error:#}"));
+            Err(error)
+        }
+    }
+}
+#[cfg(not(target_os = "android"))]
 fn fetch(url: &str) -> Result<Value> {
     let output = std::process::Command::new("curl")
         .args([
