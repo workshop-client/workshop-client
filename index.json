@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-11-29T16:31:29Z",
+  "plugins": [
+    {
+      "id": "clear-urls",
+      "name": "Clear URLs",
+      "description": "Removes tracking parameters from links you send and receive.",
+      "latest": "1.0.0",
+      "network_hosts": [],
+      "image_hosts": [],
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "https://raw.githubusercontent.com/workshop-client/workshop-client/builds/plugins/clear-urls/1.0.0/plugin.wasm",
+          "manifest_url": "https://raw.githubusercontent.com/workshop-client/workshop-client/builds/plugins/clear-urls/1.0.0/manifest.json",
+          "sha256": "ec07eb571f47143ab0173be91ef31a8310c29b6e8cfb592812cf11626a992eac",
+          "size": 59253
+        }
+      ]
+    },
+    {
+      "id": "global-badges",
+      "name": "Global Badges",
+      "description": "Shows community badges from other Discord client mods. Fetches data from badges.equicord.org.",
+      "latest": "1.0.0",
+      "network_hosts": [
+        "badges.equicord.org"
+      ],
+      "image_hosts": [
+        "*"
+      ],
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "https://raw.githubusercontent.com/workshop-client/workshop-client/builds/plugins/global-badges/1.0.0/plugin.wasm",
+          "manifest_url": "https://raw.githubusercontent.com/workshop-client/workshop-client/builds/plugins/global-badges/1.0.0/manifest.json",
+          "sha256": "12a8d886ee5a0c3db6f13ce0f74f39bd9c7699eb6ff0d06493ddd71af5eaa7e9",
+          "size": 188259
+        }
+      ]
+    }
+  ]
+}
