@@ -9,6 +9,7 @@ use std::{
 pub struct Config {
     pub plugins_enabled: bool,
     pub plugin_enabled: std::collections::BTreeMap<String, bool>,
+    pub plugin_versions: std::collections::BTreeMap<String, String>,
     pub plugin_settings:
         std::collections::BTreeMap<String, std::collections::BTreeMap<String, bool>>,
     pub plugin_logging: bool,
@@ -19,6 +20,7 @@ impl Default for Config {
         Self {
             plugins_enabled: true,
             plugin_enabled: Default::default(),
+            plugin_versions: Default::default(),
             plugin_settings: Default::default(),
             plugin_logging: true,
             access_override: true,
@@ -106,11 +108,39 @@ pub fn set(index: u64, checked: bool) -> anyhow::Result<()> {
         }
         _ => anyhow::bail!("unknown setting"),
     }
+    save(&next)?;
+    *config = next;
+    Ok(())
+}
+
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub fn set_all_plugins(enabled: bool) -> anyhow::Result<()> {
+    let mut config = CONFIG.lock().unwrap_or_else(|e| e.into_inner());
+    let mut next = config.clone();
+    for plugin in crate::plugins::list() {
+        next.plugin_enabled.insert(plugin.id.clone(), enabled);
+    }
+    save(&next)?;
+    *config = next;
+    Ok(())
+}
+
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub fn set_plugin_version(plugin_id: &str, version: &str) -> anyhow::Result<()> {
+    let mut config = CONFIG.lock().unwrap_or_else(|e| e.into_inner());
+    let mut next = config.clone();
+    next.plugin_versions
+        .insert(plugin_id.to_owned(), version.to_owned());
+    save(&next)?;
+    *config = next;
+    Ok(())
+}
+
+fn save(next: &Config) -> anyhow::Result<()> {
     let path = path();
     std::fs::create_dir_all(path.parent().unwrap())?;
     let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
-    std::fs::write(&temporary, serde_json::to_vec_pretty(&next)?)?;
+    std::fs::write(&temporary, serde_json::to_vec_pretty(next)?)?;
     std::fs::rename(temporary, path)?;
-    *config = next;
     Ok(())
 }

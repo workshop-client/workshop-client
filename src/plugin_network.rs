@@ -1,4 +1,4 @@
-//! Nonblocking, bounded HTTP jobs for plugin background callbacks.
+//! Nonblocking, bounded HTTP jobs for plugin background callbacks and commands.
 #[cfg(not(target_os = "android"))]
 use anyhow::Context;
 use anyhow::{Result, bail};
@@ -10,6 +10,7 @@ use std::{
 type Job = Arc<Mutex<Option<Value>>>;
 static JOBS: LazyLock<Mutex<HashMap<(String, String), Job>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+
 pub fn get(plugin: &str, url: &str) -> Result<Value> {
     let key = (plugin.to_owned(), url.to_owned());
     let mut jobs = JOBS.lock().unwrap_or_else(|e| e.into_inner());
@@ -39,6 +40,19 @@ pub fn get(plugin: &str, url: &str) -> Result<Value> {
     }
     Ok(json!({"pending":true}))
 }
+
+/// Synchronous bounded binary HTTPS GET for background slash-command execution.
+pub fn get_bytes(url: &str) -> Result<Value> {
+    let (status, bytes) = fetch_bytes(url)?;
+    if bytes.len() > 4 * 1024 * 1024 {
+        bail!("binary HTTP response too large");
+    }
+    Ok(json!({
+        "status": status,
+        "data_base64": base64_encode(&bytes),
+    }))
+}
+
 #[cfg(target_os = "android")]
 fn fetch(url: &str) -> Result<Value> {
     match crate::bridge::http_get(url) {
@@ -49,13 +63,35 @@ fn fetch(url: &str) -> Result<Value> {
         }
     }
 }
+
+#[cfg(target_os = "android")]
+fn fetch_bytes(url: &str) -> Result<(u16, Vec<u8>)> {
+    match crate::bridge::http_get_bytes(url) {
+        Ok(res) => Ok(res),
+        Err(error) => {
+            crate::loader::log_error(&format!("http_get_bytes failed for {url}: {error:#}"));
+            Err(error)
+        }
+    }
+}
+
 #[cfg(not(target_os = "android"))]
 fn fetch(url: &str) -> Result<Value> {
+    let (status, raw) = fetch_bytes(url)?;
+    let body = String::from_utf8(raw)?;
+    Ok(json!({"status": status, "body": body}))
+}
+
+#[cfg(not(target_os = "android"))]
+fn fetch_bytes(url: &str) -> Result<(u16, Vec<u8>)> {
     let output = std::process::Command::new("curl")
         .args([
             "--silent",
             "--show-error",
+            "--location",
             "--proto",
+            "=https",
+            "--proto-redir",
             "=https",
             "--max-time",
             "20",
@@ -67,10 +103,83 @@ fn fetch(url: &str) -> Result<Value> {
             url,
         ])
         .output()?;
-    if !output.status.success() || output.stdout.len() > 8 * 1024 * 1024 {
+    if !output.status.success() || output.stdout.len() > 8 * 1024 * 1024 + 16 {
         bail!("plugin HTTP request failed");
     }
-    let body = String::from_utf8(output.stdout)?;
-    let (body, status) = body.rsplit_once('\n').context("HTTP status missing")?;
-    Ok(json!({"status":status.parse::<u16>()?,"body":body}))
+    let split = output
+        .stdout
+        .iter()
+        .rposition(|&b| b == b'\n')
+        .context("HTTP status missing")?;
+    let status_str = std::str::from_utf8(&output.stdout[split + 1..])?;
+    let status = status_str.trim().parse::<u16>()?;
+    let mut body = output.stdout;
+    body.truncate(split);
+    Ok((status, body))
+}
+
+pub fn base64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = if chunk.len() > 1 {
+            u32::from(chunk[1])
+        } else {
+            0
+        };
+        let b2 = if chunk.len() > 2 {
+            u32::from(chunk[2])
+        } else {
+            0
+        };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3f) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((n >> 6) & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(n & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub fn base64_decode(input: &str) -> Result<Vec<u8>> {
+    fn val(b: u8) -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let clean: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if !clean.len().is_multiple_of(4) {
+        bail!("invalid base64 length");
+    }
+    let mut out = Vec::with_capacity((clean.len() / 4) * 3);
+    let (chunks, _) = clean.as_chunks::<4>();
+    for chunk in chunks {
+        let a = val(chunk[0]).ok_or_else(|| anyhow::anyhow!("invalid base64 byte"))?;
+        let b = val(chunk[1]).ok_or_else(|| anyhow::anyhow!("invalid base64 byte"))?;
+        out.push((a << 2) | (b >> 4));
+        if chunk[2] != b'=' {
+            let c = val(chunk[2]).ok_or_else(|| anyhow::anyhow!("invalid base64 byte"))?;
+            out.push((b << 4) | (c >> 2));
+            if chunk[3] != b'=' {
+                let d = val(chunk[3]).ok_or_else(|| anyhow::anyhow!("invalid base64 byte"))?;
+                out.push((c << 6) | d);
+            }
+        }
+    }
+    Ok(out)
 }

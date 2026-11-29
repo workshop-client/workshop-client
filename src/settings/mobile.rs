@@ -631,9 +631,16 @@ fn plugin_sections(index: usize) -> (String, Vec<Tree>) {
         ));
     }
 
+    let active_ver = plugin.active_version();
     let sections = vec![
         section("Settings", rows),
-        section("About", vec![value_row("Plugin ID", &plugin.id)]),
+        section(
+            "About",
+            vec![
+                value_row("Plugin ID", &plugin.id),
+                value_row("Version", &format!("v{active_ver}")),
+            ],
+        ),
     ];
     (plugin.name.clone(), sections)
 }

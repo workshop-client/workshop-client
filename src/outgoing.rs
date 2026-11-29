@@ -469,6 +469,7 @@ mod platform {
         }
         let base = path.split('?').next().unwrap_or(path);
         base.contains("badge")
+            || crate::commands::is_command_index_path(base)
             || base.contains("/users/")
                 && (base.ends_with("/profile") || base.ends_with("/users/@me"))
             || base.contains("/channels/") && base.ends_with("/messages")
@@ -661,6 +662,7 @@ mod platform {
             let new_body = if base.contains("/channels/") && base.ends_with("/messages") {
                 rewrite_message_list(body)
             } else if base.contains("badge")
+                || crate::commands::is_command_index_path(base)
                 || (base.contains("/users/") && base.ends_with("/profile"))
             {
                 if base.ends_with("/profile")

@@ -3,26 +3,41 @@ use std::{io::Read, sync::LazyLock};
 pub struct Plugin {
     pub id: String,
     pub name: String,
+    pub version: String,
     pub description: String,
     pub bytes: Vec<u8>,
     pub network_hosts: Vec<String>,
     pub image_hosts: Vec<String>,
+}
+impl Plugin {
+    pub fn active_version(&self) -> String {
+        crate::plugin_registry::active_version(&self.id, &self.version)
+    }
+    pub fn active_bytes(&self) -> Vec<u8> {
+        crate::plugin_registry::active_bytes(&self.id, &self.version, &self.bytes)
+    }
 }
 fn bundled(manifest: &str, bytes: &[u8]) -> Plugin {
     #[derive(serde::Deserialize)]
     struct Manifest {
         id: String,
         name: String,
+        #[serde(default = "default_version")]
+        version: String,
         description: String,
         network_hosts: Vec<String>,
         #[serde(default)]
         image_hosts: Vec<String>,
+    }
+    fn default_version() -> String {
+        "1.0.0".into()
     }
     let manifest: Manifest =
         serde_json::from_str(manifest).expect("bundled manifest is validated during development");
     Plugin {
         id: manifest.id,
         name: manifest.name,
+        version: manifest.version,
         description: manifest.description,
         bytes: bytes.to_vec(),
         network_hosts: manifest.network_hosts,
@@ -38,6 +53,10 @@ static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
         bundled(
             include_str!("../plugins/global-badges/manifest.json"),
             include_bytes!(concat!(env!("OUT_DIR"), "/global-badges.wasm")),
+        ),
+        bundled(
+            include_str!("../plugins/petpet/manifest.json"),
+            include_bytes!(concat!(env!("OUT_DIR"), "/petpet.wasm")),
         ),
     ];
     if let Some(path) = std::env::var_os("WORKSHOP_PLUGIN") {
@@ -62,6 +81,7 @@ static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
                     .unwrap_or_default()
                     .to_string_lossy()
                     .into_owned(),
+                version: "custom".into(),
                 description: "Custom WebAssembly plugin.".into(),
                 bytes,
                 network_hosts: Vec::new(),
@@ -97,7 +117,8 @@ pub(crate) fn transform_with_config(
         if crate::plugin_events::supports(plugin) {
             continue;
         }
-        if let Ok(next) = crate::transform_message(&plugin.bytes, event, &result) {
+        let bytes = plugin.active_bytes();
+        if let Ok(next) = crate::transform_message(&bytes, event, &result) {
             result = next;
         }
     }

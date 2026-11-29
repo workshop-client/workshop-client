@@ -214,6 +214,12 @@ pub fn attach() -> bool {
 
 /// Performs an HTTPS GET via Android's `java.net.HttpURLConnection`.
 pub fn http_get(url: &str) -> anyhow::Result<(u16, String)> {
+    let (status, bytes) = http_get_bytes(url)?;
+    Ok((status, String::from_utf8(bytes)?))
+}
+
+/// Performs a binary HTTPS GET via Android's `java.net.HttpURLConnection`.
+pub fn http_get_bytes(url: &str) -> anyhow::Result<(u16, Vec<u8>)> {
     const MAX_BYTES: usize = 8 * 1024 * 1024;
     const CHUNK: jsize = 64 * 1024;
     if !url.starts_with("https://") {
@@ -226,7 +232,7 @@ pub fn http_get(url: &str) -> anyhow::Result<(u16, String)> {
             clear_exception(env);
             anyhow::bail!("JNI local frame failed");
         }
-        let result = (|| -> anyhow::Result<(u16, String)> {
+        let result = (|| -> anyhow::Result<(u16, Vec<u8>)> {
             let url_cls = jni!(env, FindClass, c"java/net/URL".as_ptr());
             let http_cls = jni!(env, FindClass, c"java/net/HttpURLConnection".as_ptr());
             if url_cls.is_null() || http_cls.is_null() {
@@ -386,7 +392,7 @@ pub fn http_get(url: &str) -> anyhow::Result<(u16, String)> {
                 "http_get: status={code} bytes={} url={url}",
                 body.len()
             ));
-            Ok((code as u16, String::from_utf8(body)?))
+            Ok((code as u16, body))
         })();
         jni!(env, PopLocalFrame, ptr::null_mut());
         result

@@ -7,6 +7,7 @@ use std::{
 const BUNDLED: &[(&str, &str)] = &[
     ("clear-urls", "workshop_clear_urls"),
     ("global-badges", "workshop_global_badges"),
+    ("petpet", "workshop_petpet"),
 ];
 
 fn main() {
@@ -31,6 +32,10 @@ fn main() {
             "cargo:rerun-if-changed={}",
             plugin_dir.join("src").display()
         );
+        let assets_dir = plugin_dir.join("assets");
+        if assets_dir.is_dir() {
+            println!("cargo:rerun-if-changed={}", assets_dir.display());
+        }
 
         let mut cmd = if use_local {
             let mut c = Command::new(&local_cargo);

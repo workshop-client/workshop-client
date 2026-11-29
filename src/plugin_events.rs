@@ -18,6 +18,7 @@ struct State {
     hosts: Vec<String>,
     image_hosts: Vec<String>,
     background: bool,
+    sync_http: bool,
     limits: StoreLimits,
 }
 struct Vm {
@@ -36,7 +37,8 @@ fn vm(plugin: &crate::plugins::Plugin) -> Result<Arc<Mutex<Vm>>> {
     let mut config = Config::default();
     config.consume_fuel(true);
     let engine = Engine::new(&config);
-    let module = Module::new(&engine, &plugin.bytes)?;
+    let bytes = plugin.active_bytes();
+    let module = Module::new(&engine, &bytes)?;
     if !module
         .exports()
         .any(|export| export.name() == "workshop_event")
@@ -50,6 +52,7 @@ fn vm(plugin: &crate::plugins::Plugin) -> Result<Arc<Mutex<Vm>>> {
             hosts: plugin.network_hosts.clone(),
             image_hosts: plugin.image_hosts.clone(),
             background: false,
+            sync_http: false,
             limits: StoreLimitsBuilder::new()
                 .memory_size(128 * 1024 * 1024)
                 .memories(1)
@@ -125,14 +128,14 @@ pub fn dispatch(plugin: &crate::plugins::Plugin, event: Value) -> Result<Value> 
     if input.len() > MAX {
         bail!("event too large");
     }
-    vm.store.data_mut().background = event["type"] == "tick";
-    vm.store.set_fuel(
-        if event["type"] == "tick" || event["type"] == "initialize" {
-            5_000_000_000
-        } else {
-            200_000_000
-        },
-    )?;
+    let event_type = event["type"].as_str().unwrap_or("");
+    vm.store.data_mut().background = event_type == "tick";
+    vm.store.data_mut().sync_http = event_type == "command";
+    vm.store.set_fuel(match event_type {
+        "tick" | "initialize" => 5_000_000_000,
+        "command" => 2_000_000_000,
+        _ => 200_000_000,
+    })?;
     let buffer = vm.buffer;
     let pointer = usize::try_from(buffer.call(&mut vm.store, ())?)?;
     let memory = vm.memory;
@@ -190,6 +193,10 @@ fn service(state: &State, request: Value) -> Result<Value> {
             Ok(Value::Null)
         }
         "current_user" => Ok(crate::plugin_context::current_user()),
+        "user_info" => {
+            let id = request["id"].as_str().context("user id missing")?;
+            Ok(crate::plugin_context::user_info(id))
+        }
         "time" => Ok(json!(
             SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs()
         )),
@@ -250,6 +257,22 @@ fn service(state: &State, request: Value) -> Result<Value> {
             }
             crate::plugin_network::get(&state.id, url)
         }
+        "http_get_bytes" => {
+            if !state.sync_http {
+                bail!("binary HTTP calls require a background command worker");
+            }
+            let url = request["url"].as_str().context("URL")?;
+            let host = url
+                .strip_prefix("https://")
+                .context("HTTPS required")?
+                .split('/')
+                .next()
+                .unwrap_or("");
+            if !state.hosts.iter().any(|allowed| allowed == host) {
+                bail!("plugin lacks permission for HTTP host");
+            }
+            crate::plugin_network::get_bytes(url)
+        }
         _ => bail!("unknown host operation"),
     }
 }
@@ -288,6 +311,12 @@ pub fn http_response(method: &str, path: &str, status: u16, body: &[u8]) -> Opti
     }
     let mut status = status;
     let mut changed = false;
+    if (200..300).contains(&status) {
+        crate::plugin_context::observe_users_in_value(&value);
+        if crate::commands::inject_command_index(path, &mut value) {
+            changed = true;
+        }
+    }
     let config = crate::settings::config::get();
     for plugin in crate::plugins::list()
         .iter()
@@ -350,6 +379,13 @@ pub fn image(url: &str) -> Option<String> {
     }
     None
 }
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub fn reload(plugin_id: &str) {
+    VMS.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(plugin_id);
+    crate::commands::invalidate_plugin(plugin_id);
+}
 pub fn supports(plugin: &crate::plugins::Plugin) -> bool {
     vm(plugin).is_ok()
 }
@@ -359,6 +395,7 @@ pub fn start() {
     }
     // Initialize metadata before background HTTP work can make a plugin busy.
     let _ = schemas();
+    let _ = crate::commands::registered();
     for plugin in crate::plugins::list() {
         let _ = dispatch(plugin, json!({"type":"initialize"}));
     }

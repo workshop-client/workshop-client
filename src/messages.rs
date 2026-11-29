@@ -114,6 +114,7 @@ pub(crate) fn rewrite_json(event: crate::MessageEvent, bytes: &[u8]) -> Option<S
 
 fn rewrite_json_using(bytes: &[u8], transform: impl FnOnce(&str) -> String) -> Option<String> {
     let mut message: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    crate::plugin_context::observe_users_in_value(&message);
     let content = message.get("content")?.as_str()?;
     let cleaned = transform(content);
     if cleaned == content {
@@ -138,6 +139,7 @@ unsafe extern "C" fn ready(
             event.data.len,
         )) {
             crate::plugin_context::observe(&value["user"]);
+            crate::plugin_context::observe_users_in_value(&value);
         }
     });
     unsafe { READY.get().unwrap()(store, event, cx) }

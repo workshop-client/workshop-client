@@ -200,6 +200,14 @@ mod platform {
                     &format!("message send hook unavailable: {error:#}"),
                 ),
             }
+            #[cfg(target_arch = "x86_64")]
+            match crate::commands_desktop::install() {
+                Ok(()) => write_log(log.as_deref(), "slash command hooks installed"),
+                Err(error) => write_log(
+                    log.as_deref(),
+                    &format!("slash command hooks unavailable: {error:#}"),
+                ),
+            }
             match crate::plugin_images::install() {
                 Ok(()) => write_log(log.as_deref(), "plugin image adapter installed"),
                 Err(error) => write_log(

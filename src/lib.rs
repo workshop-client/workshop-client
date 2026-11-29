@@ -3,6 +3,9 @@
 mod access;
 #[cfg(target_os = "android")]
 mod bridge;
+mod commands;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod commands_desktop;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod loader;
 #[cfg(any(
@@ -21,6 +24,7 @@ mod plugin_events;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod plugin_images;
 mod plugin_network;
+mod plugin_registry;
 mod plugins;
 mod settings;
 use anyhow::{Context, Result, bail};

@@ -1,11 +1,101 @@
 use super::{
     config,
-    widgets::{self, Any, Text},
+    widgets::{self, Any, BtnSize, BtnVariant, Text},
 };
 use anyhow::{Context, Result, bail};
 use phoenix_hook::{image::Image, pattern::Pattern, x86};
 use phoenix_sigs::desktop;
-use std::{ffi::c_void, sync::OnceLock};
+use std::{
+    ffi::c_void,
+    sync::{Mutex, OnceLock},
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Filter {
+    All,
+    Enabled,
+    Disabled,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DetailTab {
+    Settings,
+    Versions,
+}
+
+struct UiState {
+    filter: Filter,
+    selected_plugin: Option<(usize, DetailTab)>,
+}
+
+static UI_STATE: Mutex<UiState> = Mutex::new(UiState {
+    filter: Filter::All,
+    selected_plugin: None,
+});
+
+pub(crate) fn on_select(group: u64, value: &str) {
+    if group == 1 {
+        let next = match value {
+            "enabled" => Filter::Enabled,
+            "disabled" => Filter::Disabled,
+            _ => Filter::All,
+        };
+        UI_STATE.lock().unwrap_or_else(|e| e.into_inner()).filter = next;
+    }
+}
+
+pub(crate) fn on_button(action: u64) {
+    match action {
+        1 => {
+            let _ = config::set_all_plugins(false);
+        }
+        2 => {
+            let _ = config::set_all_plugins(true);
+        }
+        3 => crate::plugin_registry::refresh(),
+        4 => {
+            let _ = std::process::Command::new("xdg-open")
+                .arg("https://github.com/workshop-client/workshop-client")
+                .spawn();
+        }
+        5 => {
+            let dir = config::data_dir();
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+        }
+        20 => {
+            UI_STATE
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .selected_plugin = None;
+        }
+        1000..=1999 => {
+            crate::plugin_registry::ensure_loaded();
+            UI_STATE
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .selected_plugin = Some(((action - 1000) as usize, DetailTab::Versions));
+        }
+        2000..=2999 => {
+            UI_STATE
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .selected_plugin = Some(((action - 2000) as usize, DetailTab::Settings));
+        }
+        100_000.. => {
+            let rel = action - 100_000;
+            let plugin_idx = (rel / 1000) as usize;
+            let ver_idx = (rel % 1000) as usize;
+            if let Some(plugin) = crate::plugins::list().get(plugin_idx) {
+                let versions = crate::plugin_registry::versions_for(&plugin.id, &plugin.version);
+                if let Some(target) = versions.into_iter().nth(ver_idx) {
+                    crate::plugin_registry::switch_version(&plugin.id, &plugin.version, target);
+                }
+            }
+        }
+        _ => {}
+    }
+}
 const WORKSHOP: u8 = 30;
 const PLUGINS: u8 = 31;
 type Section = unsafe extern "C" fn(
@@ -105,7 +195,7 @@ pub fn install() -> Result<()> {
         ),
     )?;
     let visibility = desktop::settings_visibility(&image).map_err(anyhow::Error::msg)? - 11;
-    widgets::locate(&image)?;
+    widgets::locate(&image, section.func)?;
     PAGE_OFFSET
         .set(section.page_offset)
         .map_err(|_| anyhow::anyhow!("settings installed twice"))?;
@@ -315,9 +405,10 @@ unsafe extern "C" fn section_detour(
     window: *mut c_void,
     cx: *mut c_void,
 ) -> *mut Any {
+    widgets::set_settings_entity(cx);
     let page = unsafe { *state.add(*PAGE_OFFSET.get().unwrap()) };
     if custom(page) {
-        let rendered = std::panic::catch_unwind(|| render(page, out));
+        let rendered = std::panic::catch_unwind(|| render(page, out, window, cx));
         if rendered.is_ok() {
             return out;
         }
@@ -328,15 +419,80 @@ unsafe extern "C" fn section_detour(
     }
     unsafe { SECTION.get().unwrap()(out, state, data, vtable, window, cx) }
 }
-fn render(page: u8, out: *mut Any) {
+fn render(page: u8, out: *mut Any, window: *mut c_void, cx: *mut c_void) {
     let config = config::get();
     let mut root = widgets::stack();
     if page == WORKSHOP {
-        root = widgets::push(root, widgets::text("Workshop", "Make this client yours."));
-        root = widgets::push(
-            root,
+        crate::plugin_registry::ensure_loaded();
+        let plugins = crate::plugins::list();
+        let enabled_count = plugins
+            .iter()
+            .filter(|plugin| crate::plugins::enabled(plugin, &config))
+            .count();
+
+        // Nitro / Equicord inspired hero banner
+        let mut hero = widgets::hero_banner();
+        hero = widgets::push(
+            hero,
             widgets::text(
-                "Client settings",
+                "Workshop Client",
+                "Open-source WebAssembly plugin mod for Discord Phoenix (Linux & Android). Plugins are sandboxed and built from source.",
+            ),
+        );
+        let mut hero_actions = widgets::row(8.0);
+        hero_actions = widgets::push_button(
+            hero_actions,
+            "workshop-open-github",
+            "GitHub Repository",
+            BtnVariant::Primary,
+            BtnSize::Small,
+            4,
+        );
+        hero_actions = widgets::push_button(
+            hero_actions,
+            "workshop-check-updates",
+            "Check Plugin Updates",
+            BtnVariant::Secondary,
+            BtnSize::Small,
+            3,
+        );
+        hero = widgets::push(hero, hero_actions);
+        root = widgets::push(root, hero);
+
+        // Secondary info/status banner (Equicord contributor/info card style)
+        let registry_summary = match crate::plugin_registry::state() {
+            crate::plugin_registry::CatalogState::Idle
+            | crate::plugin_registry::CatalogState::Loading => "Loading catalog…".to_owned(),
+            crate::plugin_registry::CatalogState::Ready(index) => {
+                let versions: usize = index.plugins.iter().map(|p| p.versions.len()).sum();
+                format!("{} package(s), {versions} version(s)", index.plugins.len())
+            }
+            crate::plugin_registry::CatalogState::Error => "Offline (bundled)".to_owned(),
+        };
+        let mut info = widgets::accent_banner();
+        info = widgets::push(
+            info,
+            widgets::action_row(
+                "workshop-open-data",
+                "Workshop Client v0.1.0  •  wasmi WASM Runtime",
+                &format!(
+                    "Enabled plugins: {enabled_count} of {}  •  Registry: {registry_summary}",
+                    plugins.len()
+                ),
+                "Open Data Folder",
+                BtnVariant::Secondary,
+                BtnSize::Small,
+                5,
+            ),
+        );
+        root = widgets::push(root, info);
+
+        // Client settings in a native Connections-style card
+        let mut settings_card = widgets::panel();
+        settings_card = widgets::push(
+            settings_card,
+            widgets::text(
+                "Client Settings",
                 "Changes below take effect after restarting Discord Phoenix.",
             ),
         );
@@ -344,7 +500,7 @@ fn render(page: u8, out: *mut Any) {
             (
                 "workshop-enable-plugins",
                 "Enable plugins",
-                "Run the selected WebAssembly plugin when Phoenix starts.",
+                "Run enabled WebAssembly plugins when Phoenix starts.",
                 config.plugins_enabled,
                 0,
             ),
@@ -363,83 +519,375 @@ fn render(page: u8, out: *mut Any) {
                 2,
             ),
         ] {
-            root = widgets::push(root, widgets::toggle(id, title, description, on, index));
+            settings_card = widgets::push(
+                settings_card,
+                widgets::toggle(id, title, description, on, index),
+            );
         }
-        root = widgets::push(root, widgets::text("Workshop Client", "Version 0.1.0"));
+        root = widgets::push(root, settings_card);
     } else {
-        root = widgets::push(
-            root,
-            widgets::card(
-                "Plugin Management",
-                "Enable or disable plugins individually. Message hooks update immediately.",
-            ),
-        );
-        let plugins = crate::plugins::list();
-        let enabled = plugins
-            .iter()
-            .filter(|plugin| crate::plugins::enabled(plugin, &config))
-            .count();
-        static COUNTS: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
-            let total = crate::plugins::list().len();
-            (0..=total)
-                .map(|enabled| format!("Enabled plugins: {enabled}     Total plugins: {total}"))
-                .collect()
-        });
-        let summary = COUNTS[enabled].as_str();
-        root = widgets::push(root, widgets::card("Plugins", summary));
-        if !config.plugins_enabled {
-            root = widgets::push(
-                root,
-                widgets::text(
-                    "Plugins are paused",
-                    "Turn on Enable plugins in Workshop to run your enabled plugins.",
-                ),
-            );
-        }
-        for (index, plugin) in plugins.iter().enumerate() {
-            let card = widgets::panel();
-            let card = widgets::push(
-                card,
-                widgets::toggle(
-                    &plugin.id,
-                    &plugin.name,
-                    &plugin.description,
-                    config
-                        .plugin_enabled
-                        .get(&plugin.id)
-                        .copied()
-                        .unwrap_or(true),
-                    100 + index as u64,
-                ),
-            );
-            let mut card = card;
-            for (setting_index, setting) in crate::plugin_events::schemas()
-                .iter()
-                .enumerate()
-                .filter(|(_, setting)| setting.plugin_id == plugin.id)
-            {
-                let checked = config
-                    .plugin_settings
-                    .get(&plugin.id)
-                    .and_then(|values| values.get(&setting.key))
-                    .copied()
-                    .unwrap_or(setting.default);
-                card = widgets::push(
-                    card,
-                    widgets::toggle(
-                        &setting.key,
-                        &setting.title,
-                        &setting.description,
-                        checked,
-                        1000 + setting_index as u64,
-                    ),
-                );
-            }
-            root = widgets::push(root, card);
+        crate::plugin_registry::ensure_loaded();
+        let (filter, selected) = {
+            let ui = UI_STATE.lock().unwrap_or_else(|e| e.into_inner());
+            (ui.filter, ui.selected_plugin)
+        };
+        if let Some((plugin_idx, tab)) = selected
+            && let Some(plugin) = crate::plugins::list().get(plugin_idx)
+        {
+            root = render_plugin_detail(root, &config, plugin_idx, plugin, tab);
+        } else {
+            root = render_plugin_grid(root, &config, filter, window, cx);
         }
     }
 
     unsafe {
         widgets::finish(root, out);
     }
+}
+
+fn render_plugin_grid(
+    mut root: widgets::Div,
+    config: &config::Config,
+    filter: Filter,
+    window: *mut c_void,
+    cx: *mut c_void,
+) -> widgets::Div {
+    let plugins = crate::plugins::list();
+    let enabled_count = plugins
+        .iter()
+        .filter(|plugin| crate::plugins::enabled(plugin, config))
+        .count();
+
+    // Top Plugin Management card with Disable/Enable All Plugins button
+    let mut header = widgets::panel();
+    let (all_label, all_variant, all_action) = if enabled_count > 0 {
+        ("Disable All Plugins", BtnVariant::Critical, 1)
+    } else {
+        ("Enable All Plugins", BtnVariant::Primary, 2)
+    };
+    header = widgets::push(
+        header,
+        widgets::action_row(
+            "workshop-toggle-all",
+            "Plugin Management",
+            &format!(
+                "Enabled: {enabled_count}  •  Total: {}  •  Click Settings or Versions on any plugin.",
+                plugins.len()
+            ),
+            all_label,
+            all_variant,
+            BtnSize::Small,
+            all_action,
+        ),
+    );
+    root = widgets::push(root, header);
+
+    // Filters section: native Phoenix SearchBar + native floating ManaSelect dropdown
+    let mut filters_card = widgets::panel();
+    filters_card = widgets::push(
+        filters_card,
+        widgets::text("Filters", "Search plugins or filter by status."),
+    );
+
+    let (search_div, search_query) = widgets::plugin_search_bar(
+        "workshop-plugin-search",
+        "Search for a plugin...",
+        window,
+        cx,
+    );
+    filters_card = widgets::push(filters_card, search_div);
+
+    let current_value = match filter {
+        Filter::All => "all",
+        Filter::Enabled => "enabled",
+        Filter::Disabled => "disabled",
+    };
+    let mut drop_row = widgets::row_between(12.0);
+    drop_row = widgets::push(
+        drop_row,
+        widgets::select(
+            "workshop-filter-select",
+            &[
+                ("all", "Show All"),
+                ("enabled", "Show Enabled"),
+                ("disabled", "Show Disabled"),
+            ],
+            current_value,
+            1,
+            Some(260.0),
+        ),
+    );
+    drop_row = widgets::push_button(
+        drop_row,
+        "workshop-refresh-catalog",
+        "Refresh Catalog",
+        BtnVariant::Secondary,
+        BtnSize::Small,
+        3,
+    );
+    filters_card = widgets::push(filters_card, drop_row);
+    root = widgets::push(root, filters_card);
+
+    if !config.plugins_enabled {
+        let mut paused = widgets::accent_banner();
+        paused = widgets::push(
+            paused,
+            widgets::text(
+                "Plugins are paused",
+                "Turn on Enable plugins in the Workshop tab to run your enabled plugins.",
+            ),
+        );
+        root = widgets::push(root, paused);
+    }
+
+    let query_lower = search_query.to_lowercase();
+    let visible: Vec<(usize, &crate::plugins::Plugin)> = plugins
+        .iter()
+        .enumerate()
+        .filter(|(_, plugin)| {
+            let on = config
+                .plugin_enabled
+                .get(&plugin.id)
+                .copied()
+                .unwrap_or(true);
+            let status_ok = match filter {
+                Filter::All => true,
+                Filter::Enabled => on,
+                Filter::Disabled => !on,
+            };
+            if !status_ok {
+                return false;
+            }
+            if query_lower.is_empty() {
+                return true;
+            }
+            plugin.name.to_lowercase().contains(&query_lower)
+                || plugin.id.to_lowercase().contains(&query_lower)
+                || plugin.description.to_lowercase().contains(&query_lower)
+        })
+        .collect();
+
+    if visible.is_empty() {
+        let mut empty = widgets::panel();
+        empty = widgets::push(
+            empty,
+            widgets::text(
+                "No plugins match this filter",
+                "Try switching back to Show All.",
+            ),
+        );
+        root = widgets::push(root, empty);
+        return root;
+    }
+
+    // Discord Connections-style plugin cards:
+    // Top: Plugin name + description + enable switch
+    // Bottom: Recessed version/metadata bar with [Settings] + [Versions] buttons
+    for (index, plugin) in visible {
+        let on = config
+            .plugin_enabled
+            .get(&plugin.id)
+            .copied()
+            .unwrap_or(true);
+        let active_ver = plugin.active_version();
+        let versions = crate::plugin_registry::versions_for(&plugin.id, &plugin.version);
+        let has_settings = crate::plugin_events::schemas()
+            .iter()
+            .any(|s| s.plugin_id == plugin.id);
+        let ver_meta = format!(
+            "Active: v{active_ver}  •  {} version(s) available  •  WASM sandboxed",
+            versions.len()
+        );
+
+        let mut card = widgets::panel();
+        card = widgets::push(
+            card,
+            widgets::toggle(
+                &format!("plugin-toggle-{}", plugin.id),
+                &plugin.name,
+                &plugin.description,
+                on,
+                100 + index as u64,
+            ),
+        );
+
+        let mut meta_bar = widgets::recessed_bar();
+        let mut bar_row = widgets::row_between(12.0);
+        bar_row = widgets::push(
+            bar_row,
+            widgets::text(&format!("Version v{active_ver}"), &ver_meta),
+        );
+        let mut actions = widgets::row_auto(8.0);
+        if has_settings {
+            actions = widgets::push_button(
+                actions,
+                &format!("plugin-settings-{}", plugin.id),
+                "Settings",
+                BtnVariant::Secondary,
+                BtnSize::Small,
+                2000 + index as u64,
+            );
+        }
+        actions = widgets::push_button(
+            actions,
+            &format!("plugin-open-{}", plugin.id),
+            "Versions",
+            BtnVariant::Secondary,
+            BtnSize::Small,
+            1000 + index as u64,
+        );
+        bar_row = widgets::push(bar_row, actions);
+        meta_bar = widgets::push(meta_bar, bar_row);
+        card = widgets::push(card, meta_bar);
+
+        root = widgets::push(root, card);
+    }
+
+    root
+}
+
+fn render_plugin_detail(
+    mut root: widgets::Div,
+    config: &config::Config,
+    index: usize,
+    plugin: &crate::plugins::Plugin,
+    tab: DetailTab,
+) -> widgets::Div {
+    let active_ver = plugin.active_version();
+    let on = config
+        .plugin_enabled
+        .get(&plugin.id)
+        .copied()
+        .unwrap_or(true);
+    let has_settings = crate::plugin_events::schemas()
+        .iter()
+        .any(|s| s.plugin_id == plugin.id);
+
+    let mut nav = widgets::row(8.0);
+    nav = widgets::push_button(
+        nav,
+        "workshop-back-plugins",
+        "← Back to Plugins",
+        BtnVariant::Secondary,
+        BtnSize::Small,
+        20,
+    );
+    if has_settings {
+        nav = widgets::push_button(
+            nav,
+            "workshop-tab-settings",
+            "Settings",
+            if tab == DetailTab::Settings {
+                BtnVariant::Primary
+            } else {
+                BtnVariant::Secondary
+            },
+            BtnSize::Small,
+            2000 + index as u64,
+        );
+    }
+    nav = widgets::push_button(
+        nav,
+        "workshop-tab-versions",
+        "Versions",
+        if tab == DetailTab::Versions {
+            BtnVariant::Primary
+        } else {
+            BtnVariant::Secondary
+        },
+        BtnSize::Small,
+        1000 + index as u64,
+    );
+    if tab == DetailTab::Versions {
+        nav = widgets::push_button(
+            nav,
+            "workshop-detail-refresh",
+            "Refresh Versions",
+            BtnVariant::Secondary,
+            BtnSize::Small,
+            3,
+        );
+    }
+    root = widgets::push(root, nav);
+
+    if tab == DetailTab::Settings {
+        let mut card = widgets::panel();
+        card = widgets::push(
+            card,
+            widgets::toggle(
+                &format!("detail-toggle-{}", plugin.id),
+                &format!("{}  (v{active_ver})", plugin.name),
+                &plugin.description,
+                on,
+                100 + index as u64,
+            ),
+        );
+        for (setting_index, setting) in crate::plugin_events::schemas()
+            .iter()
+            .enumerate()
+            .filter(|(_, setting)| setting.plugin_id == plugin.id)
+        {
+            let checked = config
+                .plugin_settings
+                .get(&plugin.id)
+                .and_then(|values| values.get(&setting.key))
+                .copied()
+                .unwrap_or(setting.default);
+            card = widgets::push(
+                card,
+                widgets::toggle(
+                    &format!("detail-setting-{}-{}", plugin.id, setting.key),
+                    &setting.title,
+                    &setting.description,
+                    checked,
+                    1000 + setting_index as u64,
+                ),
+            );
+        }
+        return widgets::push(root, card);
+    }
+
+    // Versions view (upgrade / downgrade)
+    let mut versions_card = widgets::panel();
+    let subtitle = crate::plugin_registry::status().unwrap_or_else(|| {
+        format!(
+            "{} — currently running v{active_ver}. Select any published version to switch or downgrade.",
+            plugin.name
+        )
+    });
+    versions_card = widgets::push(versions_card, widgets::text("Plugin Versions", &subtitle));
+
+    let versions = crate::plugin_registry::versions_for(&plugin.id, &plugin.version);
+    for (ver_idx, ver) in versions.iter().enumerate() {
+        let is_active = ver.version == active_ver;
+        let mut label = format!("v{}", ver.version);
+        if ver_idx == 0 && !ver.url.is_empty() {
+            label.push_str("  (Latest)");
+        } else if ver.version == plugin.version && ver.url.is_empty() {
+            label.push_str("  (Bundled)");
+        }
+        let info = if ver.size > 0 && ver.sha256.len() >= 12 {
+            format!("{} KB  •  sha256: {}…", ver.size / 1024, &ver.sha256[..12])
+        } else {
+            "Bundled with Workshop Client".to_owned()
+        };
+        let (btn_label, variant) = if is_active {
+            ("Active", BtnVariant::Primary)
+        } else {
+            ("Switch", BtnVariant::Secondary)
+        };
+        versions_card = widgets::push(
+            versions_card,
+            widgets::action_row(
+                &format!("plugin-ver-{}-{}", plugin.id, ver.version),
+                &label,
+                &info,
+                btn_label,
+                variant,
+                BtnSize::Small,
+                100_000 + (index as u64) * 1000 + ver_idx as u64,
+            ),
+        );
+    }
+    widgets::push(root, versions_card)
 }
