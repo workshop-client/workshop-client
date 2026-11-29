@@ -1,5 +1,5 @@
 //! Native "Workshop" row and Settings pages injected into Android Phoenix's UI-op stream.
-use crate::android_bridge::{self, Action};
+use crate::bridge::{self, Action};
 use memchr::memmem;
 use phoenix_ui_mobile::{
     ChildEdit, Node, Op, Prop, Props, ViewKind, decode, encode,
@@ -239,13 +239,13 @@ pub fn start() {
                     }
                     ops
                 };
-                if !ops.is_empty() && !android_bridge::apply_ops(&encode(&ops)) {
-                    crate::android::log_error("settings: failed to apply UI update");
+                if !ops.is_empty() && !bridge::apply_ops(&encode(&ops)) {
+                    crate::loader::log_error("settings: failed to apply UI update");
                 }
             }
         })
         .ok();
-    crate::android::log_info("settings: Android Workshop Settings ready");
+    crate::loader::log_info("settings: Android Workshop Settings ready");
 }
 
 fn apply_action(job: &Job) {
@@ -284,7 +284,7 @@ fn apply_action(job: &Job) {
         Press::OpenMain | Press::OpenPlugin(_) | Press::Back => Ok(()),
     };
     if let Err(error) = result {
-        crate::android::log_error(&format!("settings: save failed: {error:#}"));
+        crate::loader::log_error(&format!("settings: save failed: {error:#}"));
     }
 }
 
@@ -301,7 +301,7 @@ fn rewrite_image_uris(ops: &mut [Op]) -> bool {
                 && url.contains("workshop_global_")
                 && let Some(replacement) = crate::plugin_events::image(url)
             {
-                crate::android::log_info(&format!("badge image: -> {replacement}"));
+                crate::loader::log_info(&format!("badge image: -> {replacement}"));
                 *url = replacement;
                 changed = true;
             }
@@ -879,7 +879,7 @@ impl Settings {
                 entry: None,
                 stack: Vec::new(),
             });
-            crate::android::log_info("settings: detected Discord Settings screen");
+            crate::loader::log_info("settings: detected Discord Settings screen");
         }
     }
 

@@ -1,0 +1,166 @@
+name: Publish Versioned Plugins
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "plugins/**"
+      - ".github/workflows/publish-plugins.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-plugins
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain with wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Prepare builds branch worktree
+        run: |
+          if git ls-remote --exit-code --heads origin builds >/dev/null 2>&1; then
+            git fetch origin builds:builds
+            git worktree add _builds builds
+          else
+            git worktree add --orphan -b builds _builds
+            rm -rf _builds/*
+          fi
+
+      - name: Build new plugin versions and regenerate index.json
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import datetime, hashlib, json, os, re, shutil, subprocess, sys
+          from pathlib import Path
+
+          repo = os.environ["REPO"]
+          builds = Path("_builds")
+          plugins_out = builds / "plugins"
+          plugins_out.mkdir(parents=True, exist_ok=True)
+          semver_re = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+
+          published_new = []
+
+          for manifest_path in sorted(Path("plugins").glob("*/manifest.json")):
+              plugin_dir = manifest_path.parent
+              manifest = json.loads(manifest_path.read_text())
+              plugin_id = manifest["id"]
+              version = manifest["version"]
+              if not semver_re.match(version):
+                  sys.exit(f"{manifest_path}: invalid semver {version!r}")
+
+              ver_dir = plugins_out / plugin_id / version
+              wasm_dst = ver_dir / "plugin.wasm"
+              manifest_dst = ver_dir / "manifest.json"
+
+              if wasm_dst.is_file():
+                  print(f"Skipping {plugin_id}@{version} (already published on builds branch)")
+                  continue
+
+              print(f"Building {plugin_id}@{version} from source...")
+              cargo_toml = plugin_dir / "Cargo.toml"
+              subprocess.run(
+                  [
+                      "cargo",
+                      "build",
+                      "--manifest-path",
+                      str(cargo_toml),
+                      "--target",
+                      "wasm32-unknown-unknown",
+                      "--release",
+                  ],
+                  check=True,
+              )
+
+              release_dir = plugin_dir / "target" / "wasm32-unknown-unknown" / "release"
+              wasm_files = sorted(release_dir.glob("*.wasm"))
+              if len(wasm_files) != 1:
+                  sys.exit(f"Expected 1 .wasm in {release_dir}, found {wasm_files}")
+
+              ver_dir.mkdir(parents=True, exist_ok=True)
+              shutil.copy2(wasm_files[0], wasm_dst)
+              shutil.copy2(manifest_path, manifest_dst)
+              published_new.append(f"{plugin_id}@{version}")
+
+          # Rebuild catalog index.json across ALL published versions so users can upgrade or downgrade.
+          def ver_key(v: str):
+              m = semver_re.match(v)
+              return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
+
+          catalog_plugins = []
+          for plugin_root in sorted(p for p in plugins_out.iterdir() if p.is_dir()):
+              plugin_id = plugin_root.name
+              versions = []
+              latest_manifest = None
+              for ver_dir in sorted(
+                  (v for v in plugin_root.iterdir() if v.is_dir()),
+                  key=lambda p: ver_key(p.name),
+                  reverse=True,
+              ):
+                  wasm_path = ver_dir / "plugin.wasm"
+                  m_path = ver_dir / "manifest.json"
+                  if not wasm_path.is_file() or not m_path.is_file():
+                      continue
+                  data = wasm_path.read_bytes()
+                  sha256 = hashlib.sha256(data).hexdigest()
+                  m = json.loads(m_path.read_text())
+                  if latest_manifest is None:
+                      latest_manifest = m
+                  ver = ver_dir.name
+                  versions.append(
+                      {
+                          "version": ver,
+                          "url": f"https://raw.githubusercontent.com/{repo}/builds/plugins/{plugin_id}/{ver}/plugin.wasm",
+                          "manifest_url": f"https://raw.githubusercontent.com/{repo}/builds/plugins/{plugin_id}/{ver}/manifest.json",
+                          "sha256": sha256,
+                          "size": len(data),
+                      }
+                  )
+              if versions and latest_manifest is not None:
+                  catalog_plugins.append(
+                      {
+                          "id": plugin_id,
+                          "name": latest_manifest.get("name", plugin_id),
+                          "description": latest_manifest.get("description", ""),
+                          "latest": versions[0]["version"],
+                          "network_hosts": latest_manifest.get("network_hosts", []),
+                          "image_hosts": latest_manifest.get("image_hosts", []),
+                          "versions": versions,
+                      }
+                  )
+
+          index = {
+              "schema_version": 1,
+              "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "plugins": catalog_plugins,
+          }
+          (builds / "index.json").write_text(json.dumps(index, indent=2) + "\n")
+          print("Published new versions:", published_new or "none")
+          PY
+
+      - name: Commit and push builds branch
+        run: |
+          cd _builds
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No new plugin versions to publish."
+            exit 0
+          fi
+          git commit -m "Publish plugin builds from ${{ github.sha }}"
+          git push origin builds

@@ -33,11 +33,11 @@ static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
     let mut plugins = vec![
         bundled(
             include_str!("../plugins/clear-urls/manifest.json"),
-            include_bytes!("../plugins/clear-urls/plugin.wasm"),
+            include_bytes!(concat!(env!("OUT_DIR"), "/clear-urls.wasm")),
         ),
         bundled(
             include_str!("../plugins/global-badges/manifest.json"),
-            include_bytes!("../plugins/global-badges/plugin.wasm"),
+            include_bytes!(concat!(env!("OUT_DIR"), "/global-badges.wasm")),
         ),
     ];
     if let Some(path) = std::env::var_os("WORKSHOP_PLUGIN") {

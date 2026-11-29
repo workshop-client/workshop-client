@@ -202,11 +202,11 @@ pub fn attach() -> bool {
     ];
     match unsafe { swap_words(&writes) } {
         Ok(_) => {
-            crate::android::log_info("bridge: JNI table patched");
+            crate::loader::log_info("bridge: JNI table patched");
             true
         }
         Err(err) => {
-            crate::android::log_error(&format!("bridge: JNI table patch failed: {err}"));
+            crate::loader::log_error(&format!("bridge: JNI table patch failed: {err}"));
             false
         }
     }
@@ -382,7 +382,7 @@ pub fn http_get(url: &str) -> anyhow::Result<(u16, String)> {
             if body.len() > MAX_BYTES {
                 anyhow::bail!("HTTP response too large");
             }
-            crate::android::log_info(&format!(
+            crate::loader::log_info(&format!(
                 "http_get: status={code} bytes={} url={url}",
                 body.len()
             ));
@@ -422,7 +422,7 @@ pub fn apply_ops(batch: &[u8]) -> bool {
         }
         jni!(env, DeleteLocalRef, array);
         if clear_exception(env) {
-            crate::android::log_error("bridge: GuestHost.invoke threw on Workshop UI ops");
+            crate::loader::log_error("bridge: GuestHost.invoke threw on Workshop UI ops");
             return false;
         }
     }
@@ -504,7 +504,7 @@ unsafe fn remember_guest_host(env: *mut JNIEnv, obj: jobject, method: jmethodID)
     let global = unsafe { jni!(env, NewGlobalRef, obj) };
     GUEST_HOST.store(global, Ordering::Release);
     if !current.is_null() {
-        crate::android::log_info("bridge: GuestHost updated");
+        crate::loader::log_info("bridge: GuestHost updated");
     }
 }
 
@@ -586,7 +586,7 @@ unsafe fn bind_natives(env: *mut JNIEnv, guest_host: jobject) {
         (!symbol.is_null()).then(|| std::mem::transmute::<*mut c_void, DispatchFn>(symbol))
     };
     let Some(original) = original else {
-        crate::android::log_error("bridge: nativeDispatch symbol not found");
+        crate::loader::log_error("bridge: nativeDispatch symbol not found");
         return;
     };
     if ORIGINAL_DISPATCH.set(original).is_err() {
@@ -596,7 +596,7 @@ unsafe fn bind_natives(env: *mut JNIEnv, guest_host: jobject) {
         let Some(runtime) =
             load_class(env, guest_host, c"com.discord.nativeapp.bridge.WasmRuntime")
         else {
-            crate::android::log_error("bridge: WasmRuntime class not found");
+            crate::loader::log_error("bridge: WasmRuntime class not found");
             return;
         };
         let entry = JNINativeMethod {
@@ -606,11 +606,11 @@ unsafe fn bind_natives(env: *mut JNIEnv, guest_host: jobject) {
         };
         if jni!(env, RegisterNatives, runtime, &raw const entry, 1) != JNI_OK {
             clear_exception(env);
-            crate::android::log_error("bridge: RegisterNatives failed for nativeDispatch");
+            crate::loader::log_error("bridge: RegisterNatives failed for nativeDispatch");
             return;
         }
     }
-    crate::android::log_info("bridge: nativeDispatch re-bound");
+    crate::loader::log_info("bridge: nativeDispatch re-bound");
 }
 
 unsafe extern "system" fn call_void_method_a(
@@ -629,7 +629,7 @@ unsafe extern "system" fn call_void_method_a(
             return original(env, obj, method, args);
         }
         let batch = read_bytes(env, (*args).l, Some((*args.add(1)).i));
-        match crate::android_settings::rewrite_ops(&batch) {
+        match crate::settings::mobile::rewrite_ops(&batch) {
             Action::Drop => {}
             Action::Pass => original(env, obj, method, args),
             Action::Replace(replaced) => {
@@ -663,7 +663,7 @@ unsafe extern "system" fn call_object_method_a(
         let request = (*args).l;
         let head = read_bytes(env, request, Some(6));
         if !head.starts_with(&[0, 0, 0, 0]) {
-            match crate::android_http::intercept_call(&head, || read_bytes(env, request, None)) {
+            match crate::outgoing::intercept_call(&head, || read_bytes(env, request, None)) {
                 Action::Pass => return original(env, obj, method, args),
                 Action::Drop => return ptr::null_mut(),
                 Action::Replace(replaced) => {
@@ -680,7 +680,7 @@ unsafe extern "system" fn call_object_method_a(
         if frame.len() <= 4 {
             return original(env, obj, method, args);
         }
-        match crate::android_settings::rewrite_ops(&frame[4..]) {
+        match crate::settings::mobile::rewrite_ops(&frame[4..]) {
             Action::Drop => ptr::null_mut(),
             Action::Pass => original(env, obj, method, args),
             Action::Replace(replaced) => {
@@ -709,12 +709,12 @@ unsafe extern "system" fn native_dispatch(
     };
     unsafe {
         let payload = read_bytes(env, frame, None);
-        let mut current = match crate::android_http::filter_dispatch(&payload) {
+        let mut current = match crate::outgoing::filter_dispatch(&payload) {
             Action::Drop => return JNI_TRUE,
             Action::Pass => None,
             Action::Replace(rest) => Some(rest),
         };
-        let next = match crate::android_settings::filter_dispatch(
+        let next = match crate::settings::mobile::filter_dispatch(
             current.as_deref().unwrap_or(&payload),
         ) {
             Action::Drop => return JNI_TRUE,

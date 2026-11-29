@@ -41,10 +41,10 @@ pub fn get(plugin: &str, url: &str) -> Result<Value> {
 }
 #[cfg(target_os = "android")]
 fn fetch(url: &str) -> Result<Value> {
-    match crate::android_bridge::http_get(url) {
+    match crate::bridge::http_get(url) {
         Ok((status, body)) => Ok(json!({"status": status, "body": body})),
         Err(error) => {
-            crate::android::log_error(&format!("http_get failed for {url}: {error:#}"));
+            crate::loader::log_error(&format!("http_get failed for {url}: {error:#}"));
             Err(error)
         }
     }

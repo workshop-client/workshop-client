@@ -1,0 +1,63 @@
+name: PR & Build Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Reject committed binaries (.wasm, .so, .dll, .dylib, .exe, .apk)
+        run: |
+          BAD=$(git ls-files '*.wasm' '*.so' '*.dll' '*.dylib' '*.exe' '*.apk')
+          if [ -n "$BAD" ]; then
+            echo "::error::Prebuilt binaries must not be committed to main. Plugins are compiled from source by CI onto the builds branch."
+            echo "$BAD"
+            exit 1
+          fi
+
+      - name: Validate plugin manifests
+        run: |
+          python3 - <<'PY'
+          import json, re, sys
+          from pathlib import Path
+
+          semver = re.compile(r"^\d+\.\d+\.\d+$")
+          manifests = sorted(Path("plugins").glob("*/manifest.json"))
+          if not manifests:
+              sys.exit("No plugin manifests found under plugins/")
+
+          for path in manifests:
+              data = json.loads(path.read_text())
+              folder = path.parent.name
+              if data.get("id") != folder:
+                  sys.exit(f"{path}: id {data.get('id')!r} must match folder name {folder!r}")
+              version = data.get("version", "")
+              if not isinstance(version, str) or not semver.match(version):
+                  sys.exit(f"{path}: missing or invalid semver version {version!r} (expected X.Y.Z)")
+              for field in ("name", "description"):
+                  if not isinstance(data.get(field), str) or not data[field].strip():
+                      sys.exit(f"{path}: missing required string field {field!r}")
+              print(f"OK: {folder}@{version}")
+          PY
+
+      - name: Install Rust toolchain with wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
+
+      - name: Build all plugins from source (wasm32-unknown-unknown)
+        run: |
+          for manifest in plugins/*/Cargo.toml; do
+            echo "==> Building $manifest"
+            cargo build --manifest-path "$manifest" --target wasm32-unknown-unknown --release
+          done
+
+      - name: Run Clippy on workshop-client
+        run: cargo clippy --all-targets -- -D warnings

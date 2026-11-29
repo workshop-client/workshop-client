@@ -1,6 +1,7 @@
 {
   "id": "clear-urls",
   "name": "Clear URLs",
+  "version": "1.0.0",
   "description": "Removes tracking parameters from links you send and receive.",
   "network_hosts": []
 }
