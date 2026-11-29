@@ -1,0 +1,10 @@
+{
+  "id": "petpet",
+  "name": "PetPet",
+  "version": "1.0.0",
+  "description": "Adds a /petpet {user:} slash command that creates a headpet GIF and attaches it to your message.",
+  "network_hosts": [
+    "cdn.discordapp.com"
+  ],
+  "image_hosts": []
+}
