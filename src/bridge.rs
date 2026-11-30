@@ -42,8 +42,11 @@ static PATCH_LOCK: Mutex<()> = Mutex::new(());
 static METHODS: Mutex<Vec<(usize, Method)>> = Mutex::new(Vec::new());
 static GUEST_HOST: AtomicPtr<_jobject> = AtomicPtr::new(ptr::null_mut());
 static INVOKE_METHOD: AtomicPtr<_jmethodID> = AtomicPtr::new(ptr::null_mut());
+static ENQUEUE_METHOD: AtomicPtr<_jmethodID> = AtomicPtr::new(ptr::null_mut());
 static NATIVES_BOUND: AtomicBool = AtomicBool::new(false);
 static ORIGINAL_DISPATCH: OnceLock<DispatchFn> = OnceLock::new();
+static DEFERRED: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+const WAKE_SENTINEL: &[u8] = b"\0\0\0\0WKSH";
 
 macro_rules! jni {
     ($env:expr, $name:ident $(, $arg:expr)* $(,)?) => {
@@ -399,6 +402,188 @@ pub fn http_get_bytes(url: &str) -> anyhow::Result<(u16, Vec<u8>)> {
     }
 }
 
+/// Enqueues a view event frame (starting with 4 zero bytes) on `wasm-guest` via `GuestHost.d`.
+pub fn inject_view_event(frame: &[u8]) -> bool {
+    let guest_host = GUEST_HOST.load(Ordering::Acquire);
+    let (Some(body), false) = (frame.strip_prefix(&[0; 4]), guest_host.is_null()) else {
+        return false;
+    };
+    let Some(env) = current_env() else {
+        return false;
+    };
+    unsafe {
+        let mut method = ENQUEUE_METHOD.load(Ordering::Acquire);
+        if method.is_null() {
+            let class = jni!(env, GetObjectClass, guest_host);
+            method = jni!(
+                env,
+                GetMethodID,
+                class,
+                c"d".as_ptr(),
+                c"([BLkotlin/jvm/functions/Function0;)V".as_ptr()
+            );
+            jni!(env, DeleteLocalRef, class);
+            if clear_exception(env) || method.is_null() {
+                crate::loader::log_error("bridge: GuestHost.d([B, Function0) not found");
+                return false;
+            }
+            ENQUEUE_METHOD.store(method, Ordering::Release);
+        }
+        let Some((array, _)) = new_bytes(env, body) else {
+            return false;
+        };
+        jni!(
+            env,
+            CallVoidMethodA,
+            guest_host,
+            method,
+            [jvalue { l: array }, jvalue { l: ptr::null_mut() }].as_ptr()
+        );
+        jni!(env, DeleteLocalRef, array);
+        if clear_exception(env) {
+            crate::loader::log_error("bridge: GuestHost.d threw");
+            return false;
+        }
+    }
+    true
+}
+
+/// Queues a raw dispatch frame (e.g. a synthetic `@http` reply) for delivery on `wasm-guest`.
+pub fn dispatch_deferred(frame: Vec<u8>) {
+    DEFERRED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(frame);
+    let _ = inject_view_event(WAKE_SENTINEL);
+}
+
+/// Registers a local file in Android Phoenix's `picked://` handle registry (`qa.c(File, String)`).
+pub fn register_picked_file(path: &std::path::Path, mime: &str) -> Option<String> {
+    let guest_host = GUEST_HOST.load(Ordering::Acquire);
+    if guest_host.is_null() {
+        return None;
+    }
+    let env = current_env()?;
+    let c_path = std::ffi::CString::new(path.to_str()?).ok()?;
+    let c_mime = std::ffi::CString::new(mime).ok()?;
+    unsafe {
+        if jni!(env, PushLocalFrame, 24) != JNI_OK {
+            clear_exception(env);
+            return None;
+        }
+        let result = (|| -> Option<String> {
+            let qa_cls = load_class(env, guest_host, c"com.discord.nativeapp.modules.qa")?;
+            let reg = jni!(
+                env,
+                GetStaticMethodID,
+                qa_cls,
+                c"c".as_ptr(),
+                c"(Ljava/io/File;Ljava/lang/String;)Ljava/lang/String;".as_ptr()
+            );
+            if clear_exception(env) || reg.is_null() {
+                return None;
+            }
+            let file_cls = jni!(env, FindClass, c"java/io/File".as_ptr());
+            if clear_exception(env) || file_cls.is_null() {
+                return None;
+            }
+            let file_init = jni!(
+                env,
+                GetMethodID,
+                file_cls,
+                c"<init>".as_ptr(),
+                c"(Ljava/lang/String;)V".as_ptr()
+            );
+            if clear_exception(env) || file_init.is_null() {
+                return None;
+            }
+            let jpath = jni!(env, NewStringUTF, c_path.as_ptr());
+            let file_obj = jni!(
+                env,
+                NewObjectA,
+                file_cls,
+                file_init,
+                [jvalue { l: jpath }].as_ptr()
+            );
+            if clear_exception(env) || file_obj.is_null() {
+                return None;
+            }
+            let jmime = jni!(env, NewStringUTF, c_mime.as_ptr());
+            let jhandle = jni!(
+                env,
+                CallStaticObjectMethodA,
+                qa_cls,
+                reg,
+                [jvalue { l: file_obj }, jvalue { l: jmime }].as_ptr()
+            );
+            if clear_exception(env) || jhandle.is_null() {
+                return None;
+            }
+            read_string(env, jhandle)
+        })();
+        jni!(env, PopLocalFrame, ptr::null_mut());
+        result
+    }
+}
+
+/// Resolves a `picked://<N>` handle back to its backing file path (`qa.b(String)`).
+pub fn resolve_picked_file(handle: &str) -> Option<std::path::PathBuf> {
+    let guest_host = GUEST_HOST.load(Ordering::Acquire);
+    if guest_host.is_null() {
+        return None;
+    }
+    let env = current_env()?;
+    let c_handle = std::ffi::CString::new(handle).ok()?;
+    unsafe {
+        if jni!(env, PushLocalFrame, 24) != JNI_OK {
+            clear_exception(env);
+            return None;
+        }
+        let result = (|| -> Option<std::path::PathBuf> {
+            let qa_cls = load_class(env, guest_host, c"com.discord.nativeapp.modules.qa")?;
+            let get = jni!(
+                env,
+                GetStaticMethodID,
+                qa_cls,
+                c"b".as_ptr(),
+                c"(Ljava/lang/String;)Ljava/io/File;".as_ptr()
+            );
+            if clear_exception(env) || get.is_null() {
+                return None;
+            }
+            let jhandle = jni!(env, NewStringUTF, c_handle.as_ptr());
+            let file_obj = jni!(
+                env,
+                CallStaticObjectMethodA,
+                qa_cls,
+                get,
+                [jvalue { l: jhandle }].as_ptr()
+            );
+            if clear_exception(env) || file_obj.is_null() {
+                return None;
+            }
+            let file_cls = jni!(env, GetObjectClass, file_obj);
+            let abs_path = jni!(
+                env,
+                GetMethodID,
+                file_cls,
+                c"getAbsolutePath".as_ptr(),
+                c"()Ljava/lang/String;".as_ptr()
+            );
+            if clear_exception(env) || abs_path.is_null() {
+                return None;
+            }
+            let jpath = jni!(env, CallObjectMethodA, file_obj, abs_path, ptr::null());
+            if clear_exception(env) || jpath.is_null() {
+                return None;
+            }
+            read_string(env, jpath).map(std::path::PathBuf::from)
+        })();
+        jni!(env, PopLocalFrame, ptr::null_mut());
+        result
+    }
+}
+
 /// Sends an encoded UI-op batch to Phoenix's Java `GuestHost.invoke([B)[B`.
 pub fn apply_ops(batch: &[u8]) -> bool {
     let guest_host = GUEST_HOST.load(Ordering::Acquire);
@@ -635,6 +820,7 @@ unsafe extern "system" fn call_void_method_a(
             return original(env, obj, method, args);
         }
         let batch = read_bytes(env, (*args).l, Some((*args.add(1)).i));
+        crate::commands_android::observe_ops(&batch);
         match crate::settings::mobile::rewrite_ops(&batch) {
             Action::Drop => {}
             Action::Pass => original(env, obj, method, args),
@@ -686,6 +872,7 @@ unsafe extern "system" fn call_object_method_a(
         if frame.len() <= 4 {
             return original(env, obj, method, args);
         }
+        crate::commands_android::observe_ops(&frame[4..]);
         match crate::settings::mobile::rewrite_ops(&frame[4..]) {
             Action::Drop => ptr::null_mut(),
             Action::Pass => original(env, obj, method, args),
@@ -714,10 +901,46 @@ unsafe extern "system" fn native_dispatch(
         return JNI_FALSE;
     };
     unsafe {
-        let payload = read_bytes(env, frame, None);
+        let pending = std::mem::take(&mut *DEFERRED.lock().unwrap_or_else(PoisonError::into_inner));
+        for queued in pending {
+            if let Some((array, _)) = new_bytes(env, &queued) {
+                let _ = original(env, class, handle, array);
+                jni!(env, DeleteLocalRef, array);
+            }
+        }
+
+        let mut payload = read_bytes(env, frame, None);
+        let mut stripped_wake = false;
+        if payload == WAKE_SENTINEL {
+            return JNI_TRUE;
+        }
+        if payload.first() == Some(&4)
+            && let Ok(items) = phoenix_wire::decode_dispatch(&payload)
+        {
+            let wakes = items
+                .iter()
+                .filter(|item| &payload[item.offset..item.offset + item.len] == WAKE_SENTINEL)
+                .map(|item| item.offset)
+                .collect::<Vec<_>>();
+            if !wakes.is_empty() {
+                if wakes.len() == items.len() {
+                    return JNI_TRUE;
+                }
+                payload = phoenix_wire::without_frames(&payload, &wakes);
+                stripped_wake = true;
+            }
+        }
+
         let mut current = match crate::outgoing::filter_dispatch(&payload) {
             Action::Drop => return JNI_TRUE,
-            Action::Pass => None,
+            Action::Pass => stripped_wake.then_some(payload.clone()),
+            Action::Replace(rest) => Some(rest),
+        };
+        current = match crate::commands_android::filter_dispatch(
+            current.as_deref().unwrap_or(&payload),
+        ) {
+            Action::Drop => return JNI_TRUE,
+            Action::Pass => current,
             Action::Replace(rest) => Some(rest),
         };
         let next = match crate::settings::mobile::filter_dispatch(
@@ -725,10 +948,7 @@ unsafe extern "system" fn native_dispatch(
         ) {
             Action::Drop => return JNI_TRUE,
             Action::Pass => current,
-            Action::Replace(rest) => {
-                current = Some(rest);
-                current
-            }
+            Action::Replace(rest) => Some(rest),
         };
         let Some(rest) = next else {
             return original(env, class, handle, frame);

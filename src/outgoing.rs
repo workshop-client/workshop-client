@@ -351,7 +351,9 @@ mod platform {
 #[cfg(target_os = "android")]
 mod platform {
     use crate::bridge::Action;
-    use phoenix_wire::{DispatchEvent, HostCall, Key, Value, decode_dispatch, edit_frames};
+    use phoenix_wire::{
+        DispatchEvent, HostCall, Key, Value, decode_dispatch, edit_frames, put_i32_len, put_value,
+    };
     use std::{
         collections::HashMap,
         sync::{LazyLock, Mutex, OnceLock, PoisonError},
@@ -475,6 +477,26 @@ mod platform {
             || base.contains("/channels/") && base.ends_with("/messages")
     }
 
+    /// Builds a synthetic `@http` dispatch frame (`kind = 3`) to finish a dropped request cleanly.
+    pub fn synthetic_http_reply(id: i32, status: i32) -> Option<Vec<u8>> {
+        let req_keys = REQ_KEYS.get().copied()?;
+        let http_keys = HTTP_KEYS.get().copied()?;
+        let mut fields = vec![(req_keys.id, Value::I32(id))];
+        if let Some(status_key) = http_keys.status {
+            fields.push((status_key, Value::I32(status)));
+        }
+        let mut args_bytes = Vec::new();
+        put_value(&mut args_bytes, &Value::Obj(fields));
+        let mut out = Vec::with_capacity(16 + args_bytes.len());
+        out.extend_from_slice(&[3, 0]);
+        out.extend_from_slice(&req_keys.module.to_le_bytes());
+        out.extend_from_slice(&http_keys.event.to_le_bytes());
+        out.extend_from_slice(&[0; 6]);
+        put_i32_len(&mut out, args_bytes.len());
+        out.extend_from_slice(&args_bytes);
+        Some(out)
+    }
+
     /// Intercepts non-UI `GuestHost.invoke` frames to rewrite outgoing Discord API requests.
     pub fn intercept_call(head: &[u8], read_full: impl FnOnce() -> Vec<u8>) -> Action {
         if let Some(keys) = REQ_KEYS.get()
@@ -506,8 +528,18 @@ mod platform {
         let Some(path) = api_path(url).map(str::to_owned) else {
             return Action::Pass;
         };
+        crate::commands_android::observe_channel_from_path(&path);
 
-        if let Some(id) = call.args.field(keys.id).and_then(Value::as_i32)
+        let req_id = call.args.field(keys.id).and_then(Value::as_i32);
+        if method == "POST"
+            && path.split('?').next() == Some("/interactions")
+            && !call.body.is_empty()
+            && crate::commands_android::try_intercept_interaction(req_id, &call.body)
+        {
+            return Action::Drop;
+        }
+
+        if let Some(id) = req_id
             && (is_watched_response(&method, &path) || HTTP_KEYS.get().is_none())
         {
             let mut map = IN_FLIGHT.lock().unwrap_or_else(PoisonError::into_inner);
@@ -562,6 +594,7 @@ mod platform {
 
     fn rewrite_message_list(body: &[u8]) -> Option<Vec<u8>> {
         let mut list: serde_json::Value = serde_json::from_slice(body).ok()?;
+        crate::plugin_context::observe_users_in_value(&list);
         let items = list.as_array_mut()?;
         let mut changed = false;
         for msg in items {

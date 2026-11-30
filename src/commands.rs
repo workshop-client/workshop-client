@@ -70,7 +70,6 @@ pub struct CommandDef {
     pub options: Vec<CommandOption>,
 }
 
-#[cfg_attr(target_os = "android", allow(dead_code))]
 #[derive(Clone, Debug)]
 pub struct StagedAttachment {
     pub path: PathBuf,
@@ -78,7 +77,6 @@ pub struct StagedAttachment {
     pub mime_type: String,
 }
 
-#[cfg_attr(target_os = "android", allow(dead_code))]
 #[derive(Clone, Debug)]
 pub struct CommandOutcome {
     pub attachments: Vec<StagedAttachment>,
@@ -282,7 +280,6 @@ pub fn inject_command_index(path: &str, value: &mut Value) -> bool {
     true
 }
 
-#[cfg_attr(target_os = "android", allow(dead_code))]
 fn extract_snowflake(raw: &str) -> Option<String> {
     let trimmed = raw
         .trim()
@@ -296,7 +293,6 @@ fn extract_snowflake(raw: &str) -> Option<String> {
 
 /// Parse raw composer slash command text (e.g. `/petpet user:<@123456>`) against
 /// the currently registered Workshop commands.
-#[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn parse_slash_input(raw_text: &str) -> Option<(CommandDef, BTreeMap<String, Value>)> {
     let rest = raw_text.trim().strip_prefix('/')?;
     let mut parts = rest.splitn(2, char::is_whitespace);
@@ -333,7 +329,10 @@ pub fn parse_slash_input(raw_text: &str) -> Option<(CommandDef, BTreeMap<String,
                 .find(|o| o.name == key)
                 .map(|o| o.kind)
                 .unwrap_or(OptionKind::String);
-            if matches!(opt_kind, OptionKind::String | OptionKind::Attachment) {
+            if matches!(
+                opt_kind,
+                OptionKind::String | OptionKind::Attachment | OptionKind::User
+            ) {
                 // Find earliest next ` <opt>:` boundary
                 let mut end = after_colon.len();
                 for other in &cmd.options {
@@ -406,7 +405,141 @@ pub fn parse_slash_input(raw_text: &str) -> Option<(CommandDef, BTreeMap<String,
     Some((cmd, resolved))
 }
 
-#[cfg_attr(target_os = "android", allow(dead_code))]
+/// Parsed fields of a Discord `POST /interactions` payload targeting Workshop.
+#[cfg(target_os = "android")]
+pub struct ParsedInteraction {
+    pub cmd: CommandDef,
+    pub channel_id: String,
+    pub guild_id: Option<String>,
+    pub options: BTreeMap<String, Value>,
+    pub attachment_filenames: Vec<(String, String)>,
+    pub raw_text: String,
+}
+
+/// Parse a Discord `POST /interactions` JSON payload when `application_id == WORKSHOP_APP_ID`.
+#[cfg(target_os = "android")]
+pub fn parse_interaction_payload(body: &[u8]) -> Option<ParsedInteraction> {
+    let val: Value = serde_json::from_slice(body).ok()?;
+    if val["application_id"].as_str() != Some(WORKSHOP_APP_ID) {
+        return None;
+    }
+    let channel_id = val["channel_id"].as_str()?.to_owned();
+    let guild_id = val["guild_id"].as_str().map(str::to_owned);
+    let name = val["data"]["name"].as_str()?.to_ascii_lowercase();
+    let cmd = registered().into_iter().find(|c| c.name == name)?;
+
+    let mut att_by_id: BTreeMap<String, String> = BTreeMap::new();
+    if let Some(atts) = val["data"]["attachments"].as_array() {
+        for att in atts {
+            let id = att["id"]
+                .as_str()
+                .map(str::to_owned)
+                .or_else(|| att["id"].as_u64().map(|n| n.to_string()));
+            let filename = att["filename"].as_str().map(str::to_owned);
+            if let (Some(id), Some(filename)) = (id, filename) {
+                att_by_id.insert(id, filename);
+            }
+        }
+    }
+
+    let mut resolved = BTreeMap::new();
+    let mut attachment_filenames = Vec::new();
+    let mut raw_parts = vec![format!("/{}", cmd.name)];
+    if let Some(opts) = val["data"]["options"].as_array() {
+        for opt in opts {
+            let Some(opt_name) = opt["name"].as_str() else {
+                continue;
+            };
+            let Some(def) = cmd.options.iter().find(|o| o.name == opt_name) else {
+                continue;
+            };
+            let v = &opt["value"];
+            let parsed = match def.kind {
+                OptionKind::User => {
+                    if let Some(uid) = v.as_str().and_then(extract_snowflake) {
+                        raw_parts.push(format!("{opt_name}:<@{uid}>"));
+                        json!({"id": uid})
+                    } else {
+                        continue;
+                    }
+                }
+                OptionKind::Channel | OptionKind::Role => {
+                    if let Some(id) = v.as_str().and_then(extract_snowflake) {
+                        raw_parts.push(format!("{opt_name}:{id}"));
+                        json!(id)
+                    } else {
+                        continue;
+                    }
+                }
+                OptionKind::Integer => {
+                    if let Some(n) = v
+                        .as_i64()
+                        .or_else(|| v.as_str().and_then(|s| s.parse::<i64>().ok()))
+                    {
+                        raw_parts.push(format!("{opt_name}:{n}"));
+                        Value::from(n)
+                    } else {
+                        continue;
+                    }
+                }
+                OptionKind::Number => {
+                    if let Some(n) = v
+                        .as_f64()
+                        .or_else(|| v.as_str().and_then(|s| s.parse::<f64>().ok()))
+                        .and_then(serde_json::Number::from_f64)
+                    {
+                        raw_parts.push(format!("{opt_name}:{n}"));
+                        Value::Number(n)
+                    } else {
+                        continue;
+                    }
+                }
+                OptionKind::Boolean => {
+                    let b = v.as_bool().or_else(|| match v.as_str() {
+                        Some("true" | "1") => Some(true),
+                        Some("false" | "0") => Some(false),
+                        _ => None,
+                    });
+                    if let Some(b) = b {
+                        raw_parts.push(format!("{opt_name}:{b}"));
+                        Value::Bool(b)
+                    } else {
+                        continue;
+                    }
+                }
+                OptionKind::String => {
+                    let Some(s) = v.as_str() else {
+                        continue;
+                    };
+                    raw_parts.push(format!("{opt_name}:{s}"));
+                    Value::String(s.to_owned())
+                }
+                OptionKind::Attachment => {
+                    let key = v
+                        .as_str()
+                        .map(str::to_owned)
+                        .or_else(|| v.as_u64().map(|n| n.to_string()))
+                        .unwrap_or_default();
+                    let filename = att_by_id.get(&key).cloned().unwrap_or_else(|| key.clone());
+                    raw_parts.push(format!("{opt_name}:{filename}"));
+                    attachment_filenames.push((opt_name.to_owned(), filename.clone()));
+                    json!({"filename": filename})
+                }
+            };
+            resolved.insert(opt_name.to_owned(), parsed);
+        }
+    }
+
+    Some(ParsedInteraction {
+        cmd,
+        channel_id,
+        guild_id,
+        options: resolved,
+        attachment_filenames,
+        raw_text: raw_parts.join(" "),
+    })
+}
+
 fn sanitize_filename(name: &str) -> String {
     let base = name
         .rsplit(['/', '\\'])
@@ -427,7 +560,6 @@ fn sanitize_filename(name: &str) -> String {
 
 /// Dispatch a slash command to its owning WASM plugin on a worker thread and
 /// materialize any returned attachments to disk so the host UI can stage them.
-#[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn execute_command(
     cmd: &CommandDef,
     channel_id: &str,
@@ -452,8 +584,16 @@ pub fn execute_command(
             .options
             .iter()
             .any(|o| o.name == k && o.kind == OptionKind::User);
-        if is_user && let Some(uid) = v["id"].as_str() {
-            opts_map.insert(k, crate::plugin_context::user_info(uid, guild_ref));
+        if is_user {
+            if let Some(uid) = v["id"].as_str() {
+                opts_map.insert(k, crate::plugin_context::user_info(uid, guild_ref));
+            } else if let Some(raw) = v["raw"].as_str()
+                && let Some(resolved) = crate::plugin_context::find_user_by_name(raw, guild_ref)
+            {
+                opts_map.insert(k, resolved);
+            } else {
+                opts_map.insert(k, v);
+            }
         } else {
             opts_map.insert(k, v);
         }

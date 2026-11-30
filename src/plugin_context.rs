@@ -271,8 +271,41 @@ fn find_user_in_cache_sqlite(user_id: &str) -> Option<UserInfo> {
     None
 }
 
+/// Resolve the currently selected channel_id from Phoenix's cache.sqlite as a fallback.
+#[cfg(target_os = "android")]
+pub fn selected_channel_id() -> Option<String> {
+    let bytes = cache_sqlite_bytes()?;
+    let needle = b"\"channel_id\":\"";
+    let mut pos = 0;
+    let mut found = None;
+    while pos + needle.len() < bytes.len() {
+        let off = bytes[pos..]
+            .windows(needle.len())
+            .position(|w| w == needle)?;
+        let start = pos + off + needle.len();
+        let end = bytes[start..bytes.len().min(start + 24)]
+            .iter()
+            .position(|&b| b == b'"');
+        if let Some(len) = end
+            && let Ok(id) = std::str::from_utf8(&bytes[start..start + len])
+            && valid_snowflake(id)
+        {
+            // Prefer a record containing `"guild_id"` or near `"selected"`.
+            let ctx_start = (pos + off).saturating_sub(64);
+            if bytes[ctx_start..pos + off]
+                .windows(8)
+                .any(|w| w == b"selected")
+            {
+                return Some(id.to_owned());
+            }
+            found = Some(id.to_owned());
+        }
+        pos = start;
+    }
+    found
+}
+
 /// Resolve the guild_id for a channel from observed events or Phoenix's cache.sqlite.
-#[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn channel_guild_id(channel_id: &str) -> Option<String> {
     if !valid_snowflake(channel_id) {
         return None;
@@ -367,6 +400,70 @@ pub fn guild_avatar_url(guild_id: &str, user_id: &str) -> Option<String> {
     Some(format!(
         "https://cdn.discordapp.com/guilds/{guild_id}/users/{user_id}/avatars/{hash}.png?size=256"
     ))
+}
+
+/// Look up a user by `@username`, `global_name`, or server `nick` from memory or `cache.sqlite`.
+pub fn find_user_by_name(raw: &str, guild_id: Option<&str>) -> Option<Value> {
+    let trimmed = raw.trim().trim_start_matches('@').trim();
+    if trimmed.is_empty() || trimmed.len() > 64 {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+
+    // 1. Check in-memory observed users first.
+    let cached_id = {
+        let map = USERS.lock().unwrap_or_else(|e| e.into_inner());
+        map.values()
+            .find(|u| {
+                u.username.eq_ignore_ascii_case(trimmed)
+                    || u.global_name
+                        .as_deref()
+                        .is_some_and(|g| g.eq_ignore_ascii_case(trimmed))
+            })
+            .map(|u| u.id.clone())
+    };
+    if let Some(uid) = cached_id {
+        return Some(user_info(&uid, guild_id));
+    }
+
+    // 2. Fall back to Phoenix's cache.sqlite (exact username / global_name / nick).
+    let bytes = cache_sqlite_bytes()?;
+    for pattern in [
+        format!("\"username\":\"{lower}\""),
+        format!("\"username\":\"{trimmed}\""),
+        format!("\"global_name\":\"{trimmed}\""),
+        format!("\"nick\":\"{trimmed}\""),
+    ] {
+        let needle = pattern.as_bytes();
+        let mut search_from = 0;
+        while search_from + needle.len() <= bytes.len() {
+            let Some(pos) = bytes[search_from..]
+                .windows(needle.len())
+                .position(|w| w == needle)
+            else {
+                break;
+            };
+            let hit = search_from + pos;
+            let back_start = hit.saturating_sub(256);
+            // Walk backward to the enclosing JSON object start `{`.
+            if let Some(rel_brace) = bytes[back_start..hit].iter().rposition(|&b| b == b'{')
+                && let Some(val) = parse_json_object_at(&bytes, back_start + rel_brace)
+            {
+                let uid = val["id"]
+                    .as_str()
+                    .or_else(|| val["user_id"].as_str())
+                    .filter(|id| valid_snowflake(id));
+                if let Some(uid) = uid {
+                    if val["username"].is_string() {
+                        observe_user(&val);
+                    }
+                    return Some(user_info(uid, guild_id));
+                }
+            }
+            search_from = hit + needle.len();
+        }
+    }
+    None
 }
 
 /// Resolve a user's metadata + global and optional server-specific PNG avatar URLs.

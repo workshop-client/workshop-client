@@ -4,6 +4,8 @@ mod access;
 #[cfg(target_os = "android")]
 mod bridge;
 mod commands;
+#[cfg(target_os = "android")]
+mod commands_android;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod commands_desktop;
 #[cfg(any(target_os = "linux", target_os = "android"))]
