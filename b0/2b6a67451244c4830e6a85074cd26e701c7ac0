@@ -1,0 +1,50 @@
+Cargo.lock
+  h_0d2b7dea709e7c 106-124,187-205,251,292,298-308,430,432,435-436
+Cargo.toml
+  h_0d2b7dea709e7c 33-38
+README.md
+  h_0d2b7dea709e7c 3-4,6,8,10,12-13,15,17,19,22-26,29,31-36,39-40,43-44,46,48,56,58,60-62,64,66,68-70
+plugins/clear-urls/README.md
+  h_0d2b7dea709e7c 3,5-7,12-16,20
+plugins/global-badges/README.md
+  h_0d2b7dea709e7c 3-4,6,8,10-14,16-24
+scripts/build-android.sh
+  h_0d2b7dea709e7c 1-68
+src/android.rs
+  h_0d2b7dea709e7c 1-116
+src/android_bridge.rs
+  h_0d2b7dea709e7c 1-737
+src/android_http.rs
+  h_0d2b7dea709e7c 1-354
+src/android_settings.rs
+  h_0d2b7dea709e7c 1-1157
+src/lib.rs
+  h_0d2b7dea709e7c 4-11,14-17
+src/messages.rs
+  h_0d2b7dea709e7c 12,14-18,21-22,25-38,40-46
+src/plugin_assets.rs
+  h_0d2b7dea709e7c 3-4,8,13,22,28,31-35,39-70,72,74-75,77,80,98-133,137-141,172,194,330,428
+src/plugin_context.rs
+  h_0d2b7dea709e7c 30-32
+src/plugin_events.rs
+  h_0d2b7dea709e7c 119-123,160
+src/plugin_network.rs
+  h_0d2b7dea709e7c 2-4,42-52
+src/settings/config.rs
+  h_0d2b7dea709e7c 28-36,38-72
+src/settings/desktop.rs
+  h_0d2b7dea709e7c 1-445
+src/settings/mod.rs
+  h_0d2b7dea709e7c 3-5,7-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b02b6a67451244c4830e6a85074cd26e701c7ac0",
+  "prompts": {},
+  "humans": {
+    "h_0d2b7dea709e7c": {
+      "author": "Wolfkid200444 <32025746+Wolfkid200444@users.noreply.github.com>"
+    }
+  }
+}
