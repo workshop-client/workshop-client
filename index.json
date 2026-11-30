@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-11-29T20:39:47Z",
+  "generated_at": "2026-11-30T00:05:32Z",
   "plugins": [
     {
       "id": "clear-urls",
@@ -43,13 +43,20 @@
     {
       "id": "petpet",
       "name": "PetPet",
-      "description": "Adds a /petpet {user:} slash command that creates a headpet GIF and attaches it to your message.",
-      "latest": "1.0.0",
+      "description": "Adds a /petpet slash command with delay, resolution, image, url, user, and no-server-pfp options.",
+      "latest": "1.1.0",
       "network_hosts": [
-        "cdn.discordapp.com"
+        "*"
       ],
       "image_hosts": [],
       "versions": [
+        {
+          "version": "1.1.0",
+          "url": "https://raw.githubusercontent.com/workshop-client/workshop-client/builds/plugins/petpet/1.1.0/plugin.wasm",
+          "manifest_url": "https://raw.githubusercontent.com/workshop-client/workshop-client/builds/plugins/petpet/1.1.0/manifest.json",
+          "sha256": "413d2e1ac2fe745a73dffed52b426b9be5ca3bf1bc3fe7e1dec4c9e4b56ce72e",
+          "size": 837185
+        },
         {
           "version": "1.0.0",
           "url": "https://raw.githubusercontent.com/workshop-client/workshop-client/builds/plugins/petpet/1.0.0/plugin.wasm",
