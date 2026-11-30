@@ -133,7 +133,7 @@ pub fn dispatch(plugin: &crate::plugins::Plugin, event: Value) -> Result<Value> 
     vm.store.data_mut().sync_http = event_type == "command";
     vm.store.set_fuel(match event_type {
         "tick" | "initialize" => 5_000_000_000,
-        "command" => 2_000_000_000,
+        "command" => 10_000_000_000,
         _ => 200_000_000,
     })?;
     let buffer = vm.buffer;
@@ -162,6 +162,34 @@ fn directory(id: &str) -> std::path::PathBuf {
     let id: String = id.bytes().map(|byte| format!("{byte:02x}")).collect();
     crate::settings::config::data_dir().join("plugins").join(id)
 }
+fn is_public_https_host(host: &str) -> bool {
+    if host.is_empty()
+        || host.len() > 253
+        || host.contains('@')
+        || host.starts_with('[')
+        || !host.contains('.')
+    {
+        return false;
+    }
+    let lower = host.to_ascii_lowercase();
+    if lower == "localhost"
+        || lower.ends_with(".localhost")
+        || lower.ends_with(".local")
+        || lower.ends_with(".internal")
+    {
+        return false;
+    }
+    if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
+        return !(ip.is_private()
+            || ip.is_loopback()
+            || ip.is_link_local()
+            || ip.is_unspecified()
+            || ip.is_broadcast()
+            || ip.is_multicast());
+    }
+    true
+}
+
 fn service(state: &State, request: Value) -> Result<Value> {
     match request["op"].as_str().unwrap_or("") {
         "image_url" => Ok(json!(crate::plugin_assets::register(
@@ -194,8 +222,12 @@ fn service(state: &State, request: Value) -> Result<Value> {
         }
         "current_user" => Ok(crate::plugin_context::current_user()),
         "user_info" => {
-            let id = request["id"].as_str().context("user id missing")?;
-            Ok(crate::plugin_context::user_info(id))
+            let id = request["id"]
+                .as_str()
+                .or_else(|| request["user_id"].as_str())
+                .context("user id missing")?;
+            let guild_id = request["guild_id"].as_str();
+            Ok(crate::plugin_context::user_info(id, guild_id))
         }
         "time" => Ok(json!(
             SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs()
@@ -262,13 +294,18 @@ fn service(state: &State, request: Value) -> Result<Value> {
                 bail!("binary HTTP calls require a background command worker");
             }
             let url = request["url"].as_str().context("URL")?;
-            let host = url
+            let authority = url
                 .strip_prefix("https://")
                 .context("HTTPS required")?
-                .split('/')
+                .split(['/', '?', '#'])
                 .next()
                 .unwrap_or("");
-            if !state.hosts.iter().any(|allowed| allowed == host) {
+            let host = authority.split(':').next().unwrap_or("");
+            let allowed = state
+                .hosts
+                .iter()
+                .any(|h| h == host || (h == "*" && is_public_https_host(host)));
+            if !allowed {
                 bail!("plugin lacks permission for HTTP host");
             }
             crate::plugin_network::get_bytes(url)

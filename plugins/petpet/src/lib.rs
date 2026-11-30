@@ -1,13 +1,16 @@
-//! PetPet slash command WASM plugin: `/petpet {user:}` generates a 128x128
-//! 10-frame animated headpet GIF and attaches it to the user's message draft.
+//! PetPet slash command WASM plugin: `/petpet` with delay, resolution, image,
+//! url, user, and no-server-pfp options. Generates a looping animated `petpet.gif`
+//! and attaches it directly to the user's message draft.
 use gif::{DisposalMethod, Encoder, Frame, Repeat};
 use serde_json::{Value, json};
 use std::sync::Mutex;
 
 const LIMIT: usize = 8 * 1024 * 1024;
-const SIZE: usize = 128;
+const DEFAULT_RESOLUTION: usize = 120;
+const MIN_RESOLUTION: usize = 32;
+const MAX_RESOLUTION: usize = 512;
 const FRAMES: usize = 10;
-const DEFAULT_DELAY_CS: u16 = 2; // 20 ms per frame (Vencord default)
+const DEFAULT_DELAY_MS: i64 = 20;
 
 const HAND_PNGS: [&[u8]; 5] = [
     include_bytes!("../assets/hand0.png"),
@@ -85,13 +88,43 @@ fn handle(request: Value) -> Value {
         "commands" => json!([
             {
                 "name": "petpet",
-                "description": "Create a headpet GIF of a user and attach it to your message.",
+                "description": "Create a petpet gif. You can only specify one of the image options",
                 "options": [
+                    {
+                        "name": "delay",
+                        "type": "integer",
+                        "description": "The delay between each frame in ms. Rounded to nearest 10ms. Defaults to the minimum value of 20.",
+                        "required": false
+                    },
+                    {
+                        "name": "resolution",
+                        "type": "integer",
+                        "description": "Resolution for the gif. Defaults to 120. Clamped between 32 and 512.",
+                        "required": false
+                    },
+                    {
+                        "name": "image",
+                        "type": "attachment",
+                        "description": "Image attachment to use",
+                        "required": false
+                    },
+                    {
+                        "name": "url",
+                        "type": "string",
+                        "description": "URL to fetch image from",
+                        "required": false
+                    },
                     {
                         "name": "user",
                         "type": "user",
-                        "description": "The user to pet",
-                        "required": true
+                        "description": "User whose avatar to use as image",
+                        "required": false
+                    },
+                    {
+                        "name": "no-server-pfp",
+                        "type": "boolean",
+                        "description": "Use the normal avatar instead of the server specific one when using the 'user' option",
+                        "required": false
                     }
                 ]
             }
@@ -102,36 +135,76 @@ fn handle(request: Value) -> Value {
 }
 
 fn run_petpet(request: &Value) -> Value {
-    let avatar_url = resolve_avatar_url(request);
-    let Some(avatar_url) = avatar_url else {
-        return json!({ "error": "Could not resolve an avatar URL for the selected user." });
+    let opts = &request["options"];
+
+    let delay_ms = opts["delay"]
+        .as_i64()
+        .unwrap_or(DEFAULT_DELAY_MS)
+        .max(DEFAULT_DELAY_MS);
+    let delay_cs = (((delay_ms + 5) / 10).clamp(2, 500)) as u16;
+
+    let resolution = opts["resolution"]
+        .as_i64()
+        .map(|r| r.clamp(MIN_RESOLUTION as i64, MAX_RESOLUTION as i64) as usize)
+        .unwrap_or(DEFAULT_RESOLUTION);
+
+    let no_server_pfp = opts["no-server-pfp"].as_bool().unwrap_or(false);
+
+    let has_image = !opts["image"].is_null();
+    let has_url = opts["url"].as_str().is_some_and(|s| !s.trim().is_empty());
+    let has_user = !opts["user"].is_null();
+
+    let source_count = usize::from(has_image) + usize::from(has_url) + usize::from(has_user);
+    if source_count > 1 {
+        return json!({ "error": "You can only specify one of image, url, or user." });
+    }
+
+    let source_bytes = if has_image {
+        let Some(b64) = opts["image"]["data_base64"].as_str() else {
+            return json!({ "error": "Could not read attached image file." });
+        };
+        let Some(bytes) = base64_decode(b64) else {
+            return json!({ "error": "Attached image was not valid base64." });
+        };
+        bytes
+    } else {
+        let target_url = if has_url {
+            opts["url"].as_str().map(|s| s.trim().to_owned())
+        } else if has_user {
+            pick_user_avatar_url(request, &opts["user"], no_server_pfp)
+        } else {
+            pick_user_avatar_url(request, &request["current_user"], no_server_pfp)
+        };
+        let Some(target_url) = target_url else {
+            return json!({ "error": "Could not resolve an image URL to pet." });
+        };
+        let fetched = host(json!({
+            "op": "http_get_bytes",
+            "url": target_url,
+        }));
+        let status = fetched["status"].as_u64().unwrap_or(0);
+        let Some(b64) = fetched["data_base64"].as_str() else {
+            return json!({ "error": format!("Failed to fetch image (status {status}).") });
+        };
+        let Some(bytes) = base64_decode(b64) else {
+            return json!({ "error": "Image response was not valid base64." });
+        };
+        bytes
     };
 
-    let fetched = host(json!({
-        "op": "http_get_bytes",
-        "url": avatar_url,
-    }));
-    let status = fetched["status"].as_u64().unwrap_or(0);
-    let Some(b64) = fetched["data_base64"].as_str() else {
-        return json!({ "error": format!("Failed to fetch avatar image (status {status}).") });
-    };
-    let Some(avatar_png) = base64_decode(b64) else {
-        return json!({ "error": "Avatar response was not valid base64." });
-    };
-
-    let Ok(avatar) = decode_png_rgba(&avatar_png) else {
-        return json!({ "error": "Failed to decode avatar PNG." });
+    let Ok(subject) = decode_image_rgba(&source_bytes) else {
+        return json!({ "error": "Failed to decode image (supported: PNG, JPEG, GIF, WebP)." });
     };
 
     let mut hands = Vec::with_capacity(HAND_PNGS.len());
     for raw in HAND_PNGS {
-        let Ok(img) = decode_png_rgba(raw) else {
+        let Ok(img) = decode_image_rgba(raw) else {
             return json!({ "error": "Failed to decode bundled hand sprite." });
         };
         hands.push(img);
     }
 
-    let Ok(gif_bytes) = render_petpet_gif(&avatar, &hands) else {
+    let Ok(gif_bytes) = render_petpet_gif(&subject, &hands, resolution, delay_cs) else {
         return json!({ "error": "Failed to encode petpet GIF." });
     };
 
@@ -146,26 +219,37 @@ fn run_petpet(request: &Value) -> Value {
     })
 }
 
-fn resolve_avatar_url(request: &Value) -> Option<String> {
-    if let Some(url) = request["options"]["user"]["avatar_url"].as_str()
+fn pick_user_avatar_url(request: &Value, user: &Value, no_server_pfp: bool) -> Option<String> {
+    if !no_server_pfp
+        && let Some(url) = user["guild_avatar_url"].as_str()
         && !url.is_empty()
     {
         return Some(url.to_owned());
     }
-    if let Some(uid) = request["options"]["user"]["id"].as_str()
+    if let Some(url) = user["avatar_url"].as_str()
+        && !url.is_empty()
+    {
+        return Some(url.to_owned());
+    }
+    if let Some(uid) = user["id"].as_str()
         && !uid.is_empty()
     {
-        let info = host(json!({ "op": "user_info", "user_id": uid }));
+        let info = host(json!({
+            "op": "user_info",
+            "id": uid,
+            "guild_id": request["guild_id"],
+        }));
+        if !no_server_pfp
+            && let Some(url) = info["guild_avatar_url"].as_str()
+            && !url.is_empty()
+        {
+            return Some(url.to_owned());
+        }
         if let Some(url) = info["avatar_url"].as_str()
             && !url.is_empty()
         {
             return Some(url.to_owned());
         }
-    }
-    if let Some(url) = request["current_user"]["avatar_url"].as_str()
-        && !url.is_empty()
-    {
-        return Some(url.to_owned());
     }
     None
 }
@@ -176,47 +260,17 @@ struct RgbaImage {
     data: Vec<u8>,
 }
 
-fn decode_png_rgba(bytes: &[u8]) -> Result<RgbaImage, ()> {
-    let mut decoder = png::Decoder::new(bytes);
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info().map_err(|_| ())?;
-    let mut buf = vec![0u8; reader.output_buffer_size()];
-    let info = reader.next_frame(&mut buf).map_err(|_| ())?;
-    let raw = &buf[..info.buffer_size()];
-    let width = info.width as usize;
-    let height = info.height as usize;
-    if width == 0 || height == 0 || width > 2048 || height > 2048 {
-        return Err(());
-    }
-
-    let mut rgba = Vec::with_capacity(width * height * 4);
-    match info.color_type {
-        png::ColorType::Rgba => rgba.extend_from_slice(raw),
-        png::ColorType::Rgb => {
-            for px in raw.chunks_exact(3) {
-                rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
-            }
-        }
-        png::ColorType::GrayscaleAlpha => {
-            for px in raw.chunks_exact(2) {
-                rgba.extend_from_slice(&[px[0], px[0], px[0], px[1]]);
-            }
-        }
-        png::ColorType::Grayscale => {
-            for &g in raw {
-                rgba.extend_from_slice(&[g, g, g, 255]);
-            }
-        }
-        png::ColorType::Indexed => return Err(()),
-    }
-
-    if rgba.len() != width * height * 4 {
+fn decode_image_rgba(bytes: &[u8]) -> Result<RgbaImage, ()> {
+    let img = image::load_from_memory(bytes).map_err(|_| ())?.to_rgba8();
+    let width = img.width() as usize;
+    let height = img.height() as usize;
+    if width == 0 || height == 0 || width > 4096 || height > 4096 {
         return Err(());
     }
     Ok(RgbaImage {
         width,
         height,
-        data: rgba,
+        data: img.into_raw(),
     })
 }
 
@@ -241,7 +295,6 @@ fn sample_bilinear(img: &RgbaImage, u: f32, v: f32) -> [f32; 4] {
     let w01 = (1.0 - fx) * fy;
     let w11 = fx * fy;
 
-    // Premultiplied alpha interpolation prevents dark color bleed around transparent edges.
     let mut out = [0.0f32; 4];
     let a00 = c00[3] as f32 / 255.0;
     let a10 = c10[3] as f32 / 255.0;
@@ -279,30 +332,35 @@ fn blend_over(dst: &mut [u8; 4], src: [f32; 4]) {
     dst[3] = (out_a * 255.0).round().clamp(0.0, 255.0) as u8;
 }
 
-fn render_petpet_gif(avatar: &RgbaImage, hands: &[RgbaImage]) -> Result<Vec<u8>, ()> {
+fn render_petpet_gif(
+    subject: &RgbaImage,
+    hands: &[RgbaImage],
+    size: usize,
+    delay_cs: u16,
+) -> Result<Vec<u8>, ()> {
     let mut output = Vec::new();
+    let quant_speed = if size > 192 { 25 } else { 10 };
     {
         let mut encoder =
-            Encoder::new(&mut output, SIZE as u16, SIZE as u16, &[]).map_err(|_| ())?;
+            Encoder::new(&mut output, size as u16, size as u16, &[]).map_err(|_| ())?;
         encoder.set_repeat(Repeat::Infinite).map_err(|_| ())?;
 
-        let mut canvas = vec![0u8; SIZE * SIZE * 4];
+        let mut canvas = vec![0u8; size * size * 4];
         for i in 0..FRAMES {
             canvas.fill(0);
 
             let j = if i < FRAMES / 2 { i } else { FRAMES - i } as f32;
             let width_scale = 0.8 + j * 0.02;
             let height_scale = 0.8 - j * 0.05;
-            let offset_x = ((1.0 - width_scale) * 0.5 + 0.1) * SIZE as f32;
-            let offset_y = (1.0 - height_scale - 0.08) * SIZE as f32;
-            let draw_w = width_scale * SIZE as f32;
-            let draw_h = height_scale * SIZE as f32;
+            let offset_x = ((1.0 - width_scale) * 0.5 + 0.1) * size as f32;
+            let offset_y = (1.0 - height_scale - 0.08) * size as f32;
+            let draw_w = width_scale * size as f32;
+            let draw_h = height_scale * size as f32;
 
-            // Draw squashed avatar
-            let min_x = (offset_x.floor() as isize).clamp(0, SIZE as isize) as usize;
-            let max_x = ((offset_x + draw_w).ceil() as isize).clamp(0, SIZE as isize) as usize;
-            let min_y = (offset_y.floor() as isize).clamp(0, SIZE as isize) as usize;
-            let max_y = ((offset_y + draw_h).ceil() as isize).clamp(0, SIZE as isize) as usize;
+            let min_x = (offset_x.floor() as isize).clamp(0, size as isize) as usize;
+            let max_x = ((offset_x + draw_w).ceil() as isize).clamp(0, size as isize) as usize;
+            let min_y = (offset_y.floor() as isize).clamp(0, size as isize) as usize;
+            let max_y = ((offset_y + draw_h).ceil() as isize).clamp(0, size as isize) as usize;
 
             for y in min_y..max_y {
                 let v = (y as f32 + 0.5 - offset_y) / draw_h;
@@ -314,32 +372,30 @@ fn render_petpet_gif(avatar: &RgbaImage, hands: &[RgbaImage]) -> Result<Vec<u8>,
                     if !(0.0..=1.0).contains(&u) {
                         continue;
                     }
-                    let sample = sample_bilinear(avatar, u, v);
-                    let p = (y * SIZE + x) * 4;
+                    let sample = sample_bilinear(subject, u, v);
+                    let p = (y * size + x) * 4;
                     let mut px = [canvas[p], canvas[p + 1], canvas[p + 2], canvas[p + 3]];
                     blend_over(&mut px, sample);
                     canvas[p..p + 4].copy_from_slice(&px);
                 }
             }
 
-            // Composite hand sprite frame
             let hand = &hands[(i / 2).min(hands.len() - 1)];
-            for y in 0..SIZE {
-                let v = (y as f32 + 0.5) / SIZE as f32;
-                for x in 0..SIZE {
-                    let u = (x as f32 + 0.5) / SIZE as f32;
+            for y in 0..size {
+                let v = (y as f32 + 0.5) / size as f32;
+                for x in 0..size {
+                    let u = (x as f32 + 0.5) / size as f32;
                     let sample = sample_bilinear(hand, u, v);
                     if sample[3] <= 1e-4 {
                         continue;
                     }
-                    let p = (y * SIZE + x) * 4;
+                    let p = (y * size + x) * 4;
                     let mut px = [canvas[p], canvas[p + 1], canvas[p + 2], canvas[p + 3]];
                     blend_over(&mut px, sample);
                     canvas[p..p + 4].copy_from_slice(&px);
                 }
             }
 
-            // GIF uses 1-bit transparency: binarize alpha cleanly to avoid dark fringes.
             for px in canvas.chunks_exact_mut(4) {
                 if px[3] < 64 {
                     px[0] = 0;
@@ -351,8 +407,9 @@ fn render_petpet_gif(avatar: &RgbaImage, hands: &[RgbaImage]) -> Result<Vec<u8>,
                 }
             }
 
-            let mut frame = Frame::from_rgba_speed(SIZE as u16, SIZE as u16, &mut canvas, 10);
-            frame.delay = DEFAULT_DELAY_CS;
+            let mut frame =
+                Frame::from_rgba_speed(size as u16, size as u16, &mut canvas, quant_speed);
+            frame.delay = delay_cs;
             frame.dispose = DisposalMethod::Background;
             encoder.write_frame(&frame).map_err(|_| ())?;
         }
@@ -396,7 +453,7 @@ fn base64_decode(input: &str) -> Option<Vec<u8>> {
         }
     }
     let bytes: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
-    if bytes.len() % 4 != 0 {
+    if !bytes.len().is_multiple_of(4) {
         return None;
     }
     let mut out = Vec::with_capacity(bytes.len() / 4 * 3);

@@ -110,11 +110,56 @@ type Label = unsafe extern "C" fn(*mut Text, u8) -> *mut Text;
 type Descriptor = unsafe extern "C" fn(*mut u8, *mut u8, u8, *mut c_void, *mut c_void) -> *mut u8;
 type Select = unsafe extern "C" fn(*mut u8, u8, *mut c_void);
 type Visible = unsafe extern "C" fn(u8, *mut c_void, *mut c_void) -> u8;
+type BuildVersionInfo = unsafe extern "C" fn(
+    *mut VersionInfo,
+    *const c_void,
+    *const u8,
+    usize,
+    *const u8,
+    usize,
+) -> *mut VersionInfo;
+type PhoenixStringFrom =
+    unsafe extern "C" fn(*mut PhoenixString, *const u8, usize) -> *mut PhoenixString;
+type PhoenixStringPush = unsafe extern "C" fn(*mut PhoenixString, *const u8, usize);
+
+#[repr(C)]
+struct PhoenixString {
+    cap: usize,
+    ptr: *mut u8,
+    len: usize,
+}
+
+#[repr(C)]
+struct VersionInfo {
+    primary_line: PhoenixString,
+    copy_text: PhoenixString,
+    host_line: PhoenixString,
+    override_line: PhoenixString,
+}
+
+const BUILD_VERSION_INFO_OFF: usize = 0x1611_ea4d;
+const PHOENIX_STRING_FROM_OFF: usize = 0x093b_0480;
+const PHOENIX_STRING_PUSH_OFF: usize = 0x095a_f399;
+const PAGE_ICON_FUNC_OFF: usize = 0x0957_98eb;
+const PAGE_ICON_TABLE_OFF: usize = 0x0293_3948;
+const ICON_SETTINGS_COG: u16 = 547;
+const ICON_WRENCH: u16 = 695;
+const VERSION_INFO_PROLOGUE: &[u8] = &[
+    0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x83, 0xec, 0x70,
+];
+
+struct FooterVersionHooks {
+    orig: BuildVersionInfo,
+    string_from: PhoenixStringFrom,
+    string_push: PhoenixStringPush,
+}
+
 static SECTION: OnceLock<Section> = OnceLock::new();
 static LABEL: OnceLock<Label> = OnceLock::new();
 static DESCRIPTOR: OnceLock<Descriptor> = OnceLock::new();
 static SELECT: OnceLock<Select> = OnceLock::new();
 static VISIBLE: OnceLock<Visible> = OnceLock::new();
+static FOOTER_VERSION: OnceLock<FooterVersionHooks> = OnceLock::new();
 static PAGE_OFFSET: OnceLock<usize> = OnceLock::new();
 fn custom(page: u8) -> bool {
     page == WORKSHOP || page == PLUGINS
@@ -259,6 +304,48 @@ pub fn install() -> Result<()> {
                 section_detour as *const () as usize,
             )?))
             .ok();
+        if let Some(base) = section.func.checked_sub(0x0957_f6f0) {
+            let version_addr = base + BUILD_VERSION_INFO_OFF;
+            if image.read(version_addr, VERSION_INFO_PROLOGUE.len()) == Some(VERSION_INFO_PROLOGUE)
+                && let Ok(orig) = hook(
+                    &image,
+                    version_addr,
+                    version_info_detour as *const () as usize,
+                )
+            {
+                let _ = FOOTER_VERSION.set(FooterVersionHooks {
+                    orig: std::mem::transmute::<usize, BuildVersionInfo>(orig),
+                    string_from: std::mem::transmute::<usize, PhoenixStringFrom>(
+                        base + PHOENIX_STRING_FROM_OFF,
+                    ),
+                    string_push: std::mem::transmute::<usize, PhoenixStringPush>(
+                        base + PHOENIX_STRING_PUSH_OFF,
+                    ),
+                });
+            }
+
+            // Extend the settings page icon lookup table (30 built-in pages -> 32 with Workshop & Plugins List).
+            let icon_fn = base + PAGE_ICON_FUNC_OFF;
+            let icon_lea = icon_fn + 4;
+            if let Some(code) = image.read(icon_fn, 16)
+                && code[..7] == [0x40, 0x0f, 0xb6, 0xc7, 0x48, 0x8d, 0x0d]
+                && code[11..16] == [0x0f, 0xb7, 0x04, 0x41, 0xc3]
+                && let Some(orig_icons) = image.read(base + PAGE_ICON_TABLE_OFF, 30 * 2)
+            {
+                let icon_table = memory + 0x200;
+                std::ptr::copy_nonoverlapping(
+                    orig_icons.as_ptr(),
+                    icon_table as *mut u8,
+                    orig_icons.len(),
+                );
+                let entries = icon_table as *mut u16;
+                entries.add(WORKSHOP as usize).write(ICON_SETTINGS_COG);
+                entries.add(PLUGINS as usize).write(ICON_WRENCH);
+                if let Ok(disp) = i32::try_from(icon_table as isize - (icon_lea + 7) as isize) {
+                    let _ = image.write_code(icon_lea + 3, &disp.to_le_bytes());
+                }
+            }
+        }
         for at in [table_load, table_load2] {
             let disp = i32::try_from(memory as isize - (at + 7) as isize)?;
             image.write_code(at + 3, &disp.to_le_bytes())?;
@@ -337,6 +424,45 @@ unsafe fn hook(image: &Image<'static>, address: usize, detour: usize) -> Result<
     }
     Ok(memory as usize)
 }
+unsafe extern "C" fn version_info_detour(
+    out: *mut VersionInfo,
+    store: *const c_void,
+    sha_ptr: *const u8,
+    sha_len: usize,
+    os_ptr: *const u8,
+    os_len: usize,
+) -> *mut VersionInfo {
+    let hooks = FOOTER_VERSION.get().unwrap();
+    let res = unsafe { (hooks.orig)(out, store, sha_ptr, sha_len, os_ptr, os_len) };
+    let _ = std::panic::catch_unwind(|| unsafe {
+        if res.is_null() {
+            return;
+        }
+        let line = concat!(
+            "Workshop ",
+            env!("CARGO_PKG_VERSION"),
+            " (",
+            env!("WORKSHOP_GIT_HASH"),
+            ")"
+        );
+        let nl_line = concat!(
+            "\nWorkshop ",
+            env!("CARGO_PKG_VERSION"),
+            " (",
+            env!("WORKSHOP_GIT_HASH"),
+            ")"
+        );
+        let info = &mut *res;
+        if info.override_line.cap == usize::MAX {
+            (hooks.string_from)(&mut info.override_line, line.as_ptr(), line.len());
+        } else {
+            (hooks.string_push)(&mut info.override_line, nl_line.as_ptr(), nl_line.len());
+        }
+        (hooks.string_push)(&mut info.copy_text, nl_line.as_ptr(), nl_line.len());
+    });
+    res
+}
+
 unsafe extern "C" fn label_detour(out: *mut Text, page: u8) -> *mut Text {
     if custom(page) {
         unsafe {
@@ -474,7 +600,13 @@ fn render(page: u8, out: *mut Any, window: *mut c_void, cx: *mut c_void) {
             info,
             widgets::action_row(
                 "workshop-open-data",
-                "Workshop Client v0.1.0  •  wasmi WASM Runtime",
+                concat!(
+                    "Workshop Client v",
+                    env!("CARGO_PKG_VERSION"),
+                    " (",
+                    env!("WORKSHOP_GIT_HASH"),
+                    ")  •  wasmi WASM Runtime"
+                ),
                 &format!(
                     "Enabled plugins: {enabled_count} of {}  •  Registry: {registry_summary}",
                     plugins.len()

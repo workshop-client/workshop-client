@@ -1,9 +1,11 @@
 //! Desktop Phoenix (Linux x86_64) native slash command execution and composer attachment staging.
-use crate::commands::{self, CommandOutcome};
+use crate::commands::{self, CommandOutcome, OptionKind};
 use anyhow::{Context, Result, bail};
 use phoenix_hook::{image::Image, x86};
 use std::{
+    collections::BTreeMap,
     ffi::c_void,
+    path::PathBuf,
     sync::{Arc, Mutex, OnceLock},
 };
 
@@ -12,6 +14,8 @@ const STRING_DROP_OFF: usize = 0x0d9f_50d0;
 const CLEAR_COMPOSER_OFF: usize = 0x0e1f_f43b;
 const READ_PATHS_TO_STAGED_OFF: usize = 0x0e20_e118;
 const CHAT_STAGE_ITEMS_OFF: usize = 0x0e20_cc49;
+const CMD_ATTACH_HASH_ONE_OFF: usize = 0x1712_2fcb;
+const CMD_ATTACH_MAP_FIND_OFF: usize = 0x0d80_5926;
 const FOREGROUND_SPAWN_OFF: usize = 0x1506_9e20;
 const TASK_DETACH_OFF: usize = 0x1357_1256;
 const WEAK_APP_UPGRADE_OFF: usize = 0x09c3_7a10;
@@ -23,6 +27,9 @@ const STATIC_LOCATION_OFF: usize = 0x196d_a090;
 
 const APP_WEAK_CELL_OFFSET: usize = 0x2f8;
 const APP_FG_EXECUTOR_OFFSET: usize = 0x340;
+const CHAT_PANE_CMD_ATTACH_MAP_OFF: usize = 0x2b0;
+const CHAT_PANE_CMD_ATTACH_LEN_OFF: usize = 0x2c8;
+const CHAT_PANE_CMD_ATTACH_HASHER_OFF: usize = 0x2d0;
 
 const CHAT_PANE_TYPE_NAME: &[u8] = b"discord_desktop::chat::pane::ChatPaneView";
 
@@ -101,6 +108,17 @@ struct UpdateVtable {
     call_once: unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_void, *mut c_void),
     call_mut: unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_void, *mut c_void),
 }
+
+#[repr(C)]
+struct CmdAttachKey {
+    channel_id: u64,
+    opt_cap: usize,
+    opt_ptr: *const u8,
+    opt_len: usize,
+}
+
+type CmdAttachHashOne = unsafe extern "C" fn(*const c_void, *const CmdAttachKey) -> u64;
+type CmdAttachMapFind = unsafe extern "C" fn(*const c_void, u64, *const CmdAttachKey) -> *const u8;
 
 type SubmitAppCommand = unsafe extern "C" fn(usize, *mut SubmitCommandArgs);
 type StringDrop = unsafe extern "C" fn(*mut [usize; 3]);
@@ -296,17 +314,72 @@ unsafe fn try_handle_submit(syms: &Symbols, args: *mut SubmitCommandArgs) -> boo
         return false;
     }
 
-    let channel_id = unsafe {
+    let channel_id_num = unsafe {
         if (*args).channel_id_ptr.is_null() {
-            String::new()
+            0u64
         } else {
-            (*(*args).channel_id_ptr).to_string()
+            *(*args).channel_id_ptr
         }
     };
+    let channel_id = if channel_id_num == 0 {
+        String::new()
+    } else {
+        channel_id_num.to_string()
+    };
+
+    // Extract any staged slash-command attachment file paths BEFORE clear_composer clears them.
+    let mut attachment_paths: BTreeMap<String, PathBuf> = BTreeMap::new();
+    let map_len = unsafe {
+        *((chat_pane as *const u8)
+            .add(CHAT_PANE_CMD_ATTACH_LEN_OFF)
+            .cast::<usize>())
+    };
+    if channel_id_num != 0 && map_len > 0 {
+        let hash_one: CmdAttachHashOne =
+            unsafe { std::mem::transmute(syms.base + CMD_ATTACH_HASH_ONE_OFF) };
+        let map_find: CmdAttachMapFind =
+            unsafe { std::mem::transmute(syms.base + CMD_ATTACH_MAP_FIND_OFF) };
+        let map_ptr = unsafe {
+            (chat_pane as *const u8)
+                .add(CHAT_PANE_CMD_ATTACH_MAP_OFF)
+                .cast::<c_void>()
+        };
+        let hasher_ptr = unsafe {
+            (chat_pane as *const u8)
+                .add(CHAT_PANE_CMD_ATTACH_HASHER_OFF)
+                .cast::<c_void>()
+        };
+        for opt in cmd
+            .options
+            .iter()
+            .filter(|o| o.kind == OptionKind::Attachment)
+        {
+            let key = CmdAttachKey {
+                channel_id: channel_id_num,
+                opt_cap: 0,
+                opt_ptr: opt.name.as_ptr(),
+                opt_len: opt.name.len(),
+            };
+            let hash = unsafe { hash_one(hasher_ptr, &key) };
+            let found = unsafe { map_find(map_ptr, hash, &key) };
+            if !found.is_null() {
+                let path_buf = unsafe { &*(found.sub(0x18).cast::<PhoenixPathBuf>()) };
+                if !path_buf.ptr.is_null() && path_buf.len > 0 && path_buf.len <= 4096 {
+                    let slice = unsafe { std::slice::from_raw_parts(path_buf.ptr, path_buf.len) };
+                    if let Ok(path_str) = std::str::from_utf8(slice) {
+                        attachment_paths.insert(opt.name.clone(), PathBuf::from(path_str));
+                    }
+                }
+            }
+        }
+    }
 
     eprintln!(
-        "[workshop] slash command intercepted: /{} (channel={}, raw={:?})",
-        cmd.name, channel_id, raw_text
+        "[workshop] slash command intercepted: /{} (channel={}, raw={:?}, attachments={})",
+        cmd.name,
+        channel_id,
+        raw_text,
+        attachment_paths.len()
     );
 
     let mut cx_tail = [0u8; 32];
@@ -374,17 +447,23 @@ unsafe fn try_handle_submit(syms: &Symbols, args: *mut SubmitCommandArgs) -> boo
     let _ = std::thread::Builder::new()
         .name("workshop-cmd".into())
         .spawn(move || {
-            let outcome =
-                match commands::execute_command(&cmd, &channel_id, None, options, &raw_owned) {
-                    Ok(out) => out,
-                    Err(err) => {
-                        eprintln!("[workshop] slash command /{} failed: {err:#}", cmd.name);
-                        CommandOutcome {
-                            attachments: Vec::new(),
-                            error: Some(err.to_string()),
-                        }
+            let outcome = match commands::execute_command(
+                &cmd,
+                &channel_id,
+                None,
+                options,
+                attachment_paths,
+                &raw_owned,
+            ) {
+                Ok(out) => out,
+                Err(err) => {
+                    eprintln!("[workshop] slash command /{} failed: {err:#}", cmd.name);
+                    CommandOutcome {
+                        attachments: Vec::new(),
+                        error: Some(err.to_string()),
                     }
-                };
+                }
+            };
             let waker = {
                 let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
                 guard.outcome = Some(outcome);

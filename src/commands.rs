@@ -21,6 +21,7 @@ pub enum OptionKind {
     Channel = 7,
     Role = 8,
     Number = 10,
+    Attachment = 11,
 }
 
 impl OptionKind {
@@ -34,6 +35,7 @@ impl OptionKind {
                 "channel" => Some(Self::Channel),
                 "role" => Some(Self::Role),
                 "number" | "float" => Some(Self::Number),
+                "attachment" | "file" | "image" => Some(Self::Attachment),
                 _ => None,
             };
         }
@@ -45,6 +47,7 @@ impl OptionKind {
             7 => Some(Self::Channel),
             8 => Some(Self::Role),
             10 => Some(Self::Number),
+            11 => Some(Self::Attachment),
             _ => None,
         }
     }
@@ -330,7 +333,7 @@ pub fn parse_slash_input(raw_text: &str) -> Option<(CommandDef, BTreeMap<String,
                 .find(|o| o.name == key)
                 .map(|o| o.kind)
                 .unwrap_or(OptionKind::String);
-            if opt_kind == OptionKind::String {
+            if matches!(opt_kind, OptionKind::String | OptionKind::Attachment) {
                 // Find earliest next ` <opt>:` boundary
                 let mut end = after_colon.len();
                 for other in &cmd.options {
@@ -367,7 +370,7 @@ pub fn parse_slash_input(raw_text: &str) -> Option<(CommandDef, BTreeMap<String,
         let parsed = match opt.kind {
             OptionKind::User => {
                 if let Some(uid) = extract_snowflake(&raw_val) {
-                    crate::plugin_context::user_info(&uid)
+                    json!({"id": uid})
                 } else {
                     json!({"raw": raw_val})
                 }
@@ -395,6 +398,7 @@ pub fn parse_slash_input(raw_text: &str) -> Option<(CommandDef, BTreeMap<String,
                 _ => Value::String(raw_val),
             },
             OptionKind::String => Value::String(raw_val),
+            OptionKind::Attachment => json!({"filename": raw_val}),
         };
         resolved.insert(opt.name.clone(), parsed);
     }
@@ -429,6 +433,7 @@ pub fn execute_command(
     channel_id: &str,
     guild_id: Option<&str>,
     options: BTreeMap<String, Value>,
+    attachment_paths: BTreeMap<String, PathBuf>,
     raw_text: &str,
 ) -> Result<CommandOutcome> {
     let plugin = crate::plugins::list()
@@ -436,18 +441,67 @@ pub fn execute_command(
         .find(|p| p.id == cmd.plugin_id)
         .context("slash command plugin not found")?;
 
+    let resolved_guild = guild_id
+        .map(str::to_owned)
+        .or_else(|| crate::plugin_context::channel_guild_id(channel_id));
+    let guild_ref = resolved_guild.as_deref();
+
     let mut opts_map = Map::new();
     for (k, v) in options {
-        opts_map.insert(k, v);
+        let is_user = cmd
+            .options
+            .iter()
+            .any(|o| o.name == k && o.kind == OptionKind::User);
+        if is_user && let Some(uid) = v["id"].as_str() {
+            opts_map.insert(k, crate::plugin_context::user_info(uid, guild_ref));
+        } else {
+            opts_map.insert(k, v);
+        }
     }
+
+    for (opt_name, path) in attachment_paths {
+        match std::fs::read(&path) {
+            Ok(bytes) if !bytes.is_empty() && bytes.len() <= 8 * 1024 * 1024 => {
+                let filename = path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("image.png")
+                    .to_owned();
+                opts_map.insert(
+                    opt_name,
+                    json!({
+                        "filename": filename,
+                        "data_base64": crate::plugin_network::base64_encode(&bytes),
+                    }),
+                );
+            }
+            Ok(bytes) => {
+                bail!(
+                    "attachment option `{opt_name}` size {} exceeds 8 MiB limit",
+                    bytes.len()
+                );
+            }
+            Err(err) => {
+                bail!("failed to read attachment `{opt_name}`: {err}");
+            }
+        }
+    }
+
+    let cur = crate::plugin_context::current_user();
+    let current_user = if let Some(uid) = cur["id"].as_str() {
+        crate::plugin_context::user_info(uid, guild_ref)
+    } else {
+        cur
+    };
+
     let event = json!({
         "type": "command",
         "name": cmd.name,
         "channel_id": channel_id,
-        "guild_id": guild_id,
+        "guild_id": guild_ref,
         "options": Value::Object(opts_map),
         "raw_text": raw_text,
-        "current_user": crate::plugin_context::current_user(),
+        "current_user": current_user,
     });
 
     let response = crate::plugin_events::dispatch(plugin, event)?;

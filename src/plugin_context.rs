@@ -22,26 +22,31 @@ impl UserInfo {
             && hash.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
         {
             return format!(
-                "https://cdn.discordapp.com/avatars/{}/{hash}.png?size=128",
+                "https://cdn.discordapp.com/avatars/{}/{hash}.png?size=256",
                 self.id
             );
         }
         default_avatar_url(&self.id, self.discriminator.as_deref())
     }
 
-    pub fn to_json(&self) -> Value {
+    pub fn to_json(&self, guild_avatar_url: Option<String>) -> Value {
         json!({
             "id": self.id,
             "username": self.username,
             "global_name": self.global_name,
             "avatar": self.avatar,
             "avatar_url": self.avatar_url(),
+            "guild_avatar_url": guild_avatar_url,
         })
     }
 }
 
 static USER: LazyLock<Mutex<Value>> = LazyLock::new(|| Mutex::new(Value::Null));
 static USERS: LazyLock<Mutex<HashMap<String, UserInfo>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+static GUILD_AVATARS: LazyLock<Mutex<HashMap<(String, String), String>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+static CHANNEL_GUILDS: LazyLock<Mutex<HashMap<String, String>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn valid_snowflake(id: &str) -> bool {
@@ -134,12 +139,47 @@ pub fn observe_user(user: &Value) {
     map.insert(id.to_owned(), info);
 }
 
-/// Opportunistically cache user objects seen in gateway events and API responses.
+/// Opportunistically cache user objects, guild member avatars, and channel->guild mappings.
 pub fn observe_users_in_value(value: &Value) {
     match value {
         Value::Object(obj) => {
             if obj.contains_key("username") && obj.contains_key("id") {
                 observe_user(value);
+            }
+            if let (Some(ch_id), Some(guild_id)) = (
+                obj.get("channel_id").and_then(Value::as_str),
+                obj.get("guild_id").and_then(Value::as_str),
+            ) && valid_snowflake(ch_id)
+                && valid_snowflake(guild_id)
+            {
+                let mut map = CHANNEL_GUILDS.lock().unwrap_or_else(|e| e.into_inner());
+                if map.len() >= 4096 && !map.contains_key(ch_id) {
+                    map.clear();
+                }
+                map.insert(ch_id.to_owned(), guild_id.to_owned());
+            }
+            if let Some(guild_id) = obj.get("guild_id").and_then(Value::as_str)
+                && valid_snowflake(guild_id)
+                && let Some(member) = obj.get("member")
+                && let Some(avatar) = member["avatar"].as_str()
+                && !avatar.is_empty()
+                && avatar
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            {
+                let uid = obj["author"]["id"]
+                    .as_str()
+                    .or_else(|| member["user"]["id"].as_str())
+                    .or_else(|| obj["user"]["id"].as_str());
+                if let Some(uid) = uid
+                    && valid_snowflake(uid)
+                {
+                    let mut map = GUILD_AVATARS.lock().unwrap_or_else(|e| e.into_inner());
+                    if map.len() >= 8192 {
+                        map.clear();
+                    }
+                    map.insert((guild_id.to_owned(), uid.to_owned()), avatar.to_owned());
+                }
             }
             for key in [
                 "author",
@@ -163,11 +203,47 @@ pub fn observe_users_in_value(value: &Value) {
     }
 }
 
-fn find_user_in_cache_sqlite(user_id: &str) -> Option<UserInfo> {
+fn cache_sqlite_bytes() -> Option<Vec<u8>> {
     let dir = phoenix_data_dir()?;
     let account = stored_user(&dir)?;
     let path = dir.join("store").join(account).join("cache.sqlite");
-    let bytes = std::fs::read(path).ok()?;
+    std::fs::read(path).ok()
+}
+
+fn parse_json_object_at(bytes: &[u8], start: usize) -> Option<Value> {
+    let max_end = (start + 4096).min(bytes.len());
+    let mut depth = 0usize;
+    let mut in_str = false;
+    let mut escaped = false;
+    for (offset, &b) in bytes[start..max_end].iter().enumerate() {
+        if in_str {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_str = false;
+            }
+        } else {
+            match b {
+                b'"' => in_str = true,
+                b'{' => depth += 1,
+                b'}' => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return serde_json::from_slice::<Value>(&bytes[start..=start + offset])
+                            .ok();
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
+fn find_user_in_cache_sqlite(user_id: &str) -> Option<UserInfo> {
+    let bytes = cache_sqlite_bytes()?;
     let needle = format!("{{\"id\":\"{user_id}\",\"username\":");
     let needle_bytes = needle.as_bytes();
     let mut search_from = 0;
@@ -176,73 +252,144 @@ fn find_user_in_cache_sqlite(user_id: &str) -> Option<UserInfo> {
             .windows(needle_bytes.len())
             .position(|w| w == needle_bytes)?;
         let start = search_from + pos;
-        let max_end = (start + 4096).min(bytes.len());
-        let mut depth = 0usize;
-        let mut in_str = false;
-        let mut escaped = false;
-        for (offset, &b) in bytes[start..max_end].iter().enumerate() {
-            if in_str {
-                if escaped {
-                    escaped = false;
-                } else if b == b'\\' {
-                    escaped = true;
-                } else if b == b'"' {
-                    in_str = false;
-                }
-            } else {
-                match b {
-                    b'"' => in_str = true,
-                    b'{' => depth += 1,
-                    b'}' => {
-                        depth = depth.saturating_sub(1);
-                        if depth == 0 {
-                            let slice = &bytes[start..=start + offset];
-                            if let Ok(val) = serde_json::from_slice::<Value>(slice)
-                                && val["id"].as_str() == Some(user_id)
-                                && let Some(username) = val["username"].as_str()
-                            {
-                                let info = UserInfo {
-                                    id: user_id.to_owned(),
-                                    username: username.to_owned(),
-                                    global_name: val["global_name"].as_str().map(str::to_owned),
-                                    avatar: val["avatar"].as_str().map(str::to_owned),
-                                    discriminator: val["discriminator"].as_str().map(str::to_owned),
-                                };
-                                observe_user(&val);
-                                return Some(info);
-                            }
-                            break;
-                        }
-                    }
-                    _ => {}
-                }
-            }
+        if let Some(val) = parse_json_object_at(&bytes, start)
+            && val["id"].as_str() == Some(user_id)
+            && let Some(username) = val["username"].as_str()
+        {
+            let info = UserInfo {
+                id: user_id.to_owned(),
+                username: username.to_owned(),
+                global_name: val["global_name"].as_str().map(str::to_owned),
+                avatar: val["avatar"].as_str().map(str::to_owned),
+                discriminator: val["discriminator"].as_str().map(str::to_owned),
+            };
+            observe_user(&val);
+            return Some(info);
         }
         search_from = start + needle_bytes.len();
     }
     None
 }
 
-/// Resolve a user's metadata + PNG avatar URL from memory, Phoenix's local
-/// cache.sqlite, or Discord's deterministic default avatar fallback.
-pub fn user_info(user_id: &str) -> Value {
+/// Resolve the guild_id for a channel from observed events or Phoenix's cache.sqlite.
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub fn channel_guild_id(channel_id: &str) -> Option<String> {
+    if !valid_snowflake(channel_id) {
+        return None;
+    }
+    if let Some(gid) = CHANNEL_GUILDS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(channel_id)
+        .cloned()
+    {
+        return Some(gid);
+    }
+    let ch_num: u64 = channel_id.parse().ok()?;
+    let needle = format!(":{ch_num:020}");
+    let needle_bytes = needle.as_bytes();
+    let bytes = cache_sqlite_bytes()?;
+    let mut search_from = 20;
+    while search_from + needle_bytes.len() <= bytes.len() {
+        let pos = bytes[search_from..]
+            .windows(needle_bytes.len())
+            .position(|w| w == needle_bytes)?;
+        let idx = search_from + pos;
+        let prefix = &bytes[idx - 20..idx];
+        if prefix.iter().all(|b| b.is_ascii_digit())
+            && let Ok(s) = std::str::from_utf8(prefix)
+            && let Ok(gid_num) = s.parse::<u64>()
+            && gid_num > 0
+        {
+            let gid = gid_num.to_string();
+            CHANNEL_GUILDS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(channel_id.to_owned(), gid.clone());
+            return Some(gid);
+        }
+        search_from = idx + needle_bytes.len();
+    }
+    None
+}
+
+fn find_guild_avatar_in_cache_sqlite(guild_id: &str, user_id: &str) -> Option<String> {
+    let gid_num: u64 = guild_id.parse().ok()?;
+    let uid_num: u64 = user_id.parse().ok()?;
+    let key = format!("{gid_num:020}:{uid_num:020}");
+    let key_bytes = key.as_bytes();
+    let bytes = cache_sqlite_bytes()?;
+    let mut search_from = 0;
+    while search_from + key_bytes.len() <= bytes.len() {
+        let pos = bytes[search_from..]
+            .windows(key_bytes.len())
+            .position(|w| w == key_bytes)?;
+        let after = search_from + pos + key_bytes.len();
+        let search_end = (after + 64).min(bytes.len());
+        if let Some(brace_off) = bytes[after..search_end].iter().position(|&b| b == b'{')
+            && let Some(val) = parse_json_object_at(&bytes, after + brace_off)
+            && val["user_id"].as_str() == Some(user_id)
+        {
+            let hash = val["avatar"]
+                .as_str()
+                .filter(|h| {
+                    !h.is_empty() && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                })
+                .map(str::to_owned);
+            if let Some(ref h) = hash {
+                GUILD_AVATARS
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert((guild_id.to_owned(), user_id.to_owned()), h.clone());
+            }
+            return hash;
+        }
+        search_from = after;
+    }
+    None
+}
+
+pub fn guild_avatar_url(guild_id: &str, user_id: &str) -> Option<String> {
+    if !valid_snowflake(guild_id) || !valid_snowflake(user_id) {
+        return None;
+    }
+    let cached = {
+        GUILD_AVATARS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&(guild_id.to_owned(), user_id.to_owned()))
+            .cloned()
+    };
+    let hash = match cached {
+        Some(h) => h,
+        None => find_guild_avatar_in_cache_sqlite(guild_id, user_id)?,
+    };
+    Some(format!(
+        "https://cdn.discordapp.com/guilds/{guild_id}/users/{user_id}/avatars/{hash}.png?size=256"
+    ))
+}
+
+/// Resolve a user's metadata + global and optional server-specific PNG avatar URLs.
+pub fn user_info(user_id: &str, guild_id: Option<&str>) -> Value {
     if !valid_snowflake(user_id) {
         return json!({
             "id": user_id,
             "username": "",
             "avatar_url": default_avatar_url(user_id, None),
+            "guild_avatar_url": null,
         });
     }
+    let g_avatar = guild_id.and_then(|gid| guild_avatar_url(gid, user_id));
     if let Some(info) = USERS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(user_id)
         .cloned()
     {
-        return info.to_json();
+        return info.to_json(g_avatar);
     }
     if let Some(info) = find_user_in_cache_sqlite(user_id) {
-        return info.to_json();
+        return info.to_json(g_avatar);
     }
     json!({
         "id": user_id,
@@ -250,5 +397,6 @@ pub fn user_info(user_id: &str) -> Value {
         "global_name": null,
         "avatar": null,
         "avatar_url": default_avatar_url(user_id, None),
+        "guild_avatar_url": g_avatar,
     })
 }

@@ -12,6 +12,7 @@ const BUNDLED: &[(&str, &str)] = &[
 
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    emit_git_hash(&manifest_dir);
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let wasm_target_dir = out_dir.join("wasm-target");
 
@@ -91,4 +92,35 @@ fn copy_if_changed(src: &Path, dst: &Path) {
         fs::write(dst, bytes)
             .unwrap_or_else(|err| panic!("failed writing {}: {err}", dst.display()));
     }
+}
+
+fn emit_git_hash(manifest_dir: &Path) {
+    let git_dir = manifest_dir.join(".git");
+    let head_path = git_dir.join("HEAD");
+    if head_path.is_file() {
+        println!("cargo:rerun-if-changed={}", head_path.display());
+        if let Ok(head) = fs::read_to_string(&head_path)
+            && let Some(ref_rel) = head.trim().strip_prefix("ref: ")
+        {
+            let ref_path = git_dir.join(ref_rel.trim());
+            if ref_path.is_file() {
+                println!("cargo:rerun-if-changed={}", ref_path.display());
+            }
+            let packed = git_dir.join("packed-refs");
+            if packed.is_file() {
+                println!("cargo:rerun-if-changed={}", packed.display());
+            }
+        }
+    }
+    let hash = Command::new("git")
+        .args(["rev-parse", "--short=7", "HEAD"])
+        .current_dir(manifest_dir)
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "unknown".to_owned());
+    println!("cargo:rustc-env=WORKSHOP_GIT_HASH={hash}");
 }
