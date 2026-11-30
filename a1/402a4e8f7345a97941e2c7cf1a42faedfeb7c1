@@ -1,0 +1,147 @@
+plugins/clear-urls/Cargo.lock
+  s_6d2a9d5965e5b2::t_64a394737cf1fa 8-14
+src/profiles/android.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 3-4,124,150,190,291,891,1260,1270
+src/commands/desktop.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 211
+plugins/clear-urls/Cargo.toml
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 5,12-14
+tools/workshop-patcher/Cargo.toml
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 5
+build.rs
+  s_6d2a9d5965e5b2::t_974742520b6e8b 23-26,41-44,73
+src/phoenix/transport.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 126,218,278,320,353,454,531,533,540,547,572,575,606,613,680,695,705,716,718,726,731
+examples/rust-plugin/Cargo.toml
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 5,14-16
+src/lib.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-2,5,7,10-11
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 12
+LICENSE
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 1-674
+plugins/reviewdb/src/lib.rs
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 24,31
+  s_6d2a9d5965e5b2::t_f2c6b9373ea200 9,28
+src/settings/config.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 95,104,120
+src/plugins/registry.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 193,215,293
+src/phoenix/mod.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-11
+docs/phoenix-linux.md
+  s_6d2a9d5965e5b2::t_46267786921a12 39
+src/phoenix/loader.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 66,68,74,80,91,95,97,175,190,197,205,213,220,227,255,257,259
+src/phoenix/access.rs
+  s_6d2a9d5965e5b2::t_bef2680c187a18 37
+examples/rust-plugin/src/lib.rs
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 1-4,6,8-27
+plugins/petpet/Cargo.lock
+  s_6d2a9d5965e5b2::t_b7133fa1281f22 296-303
+src/profiles/tabs.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 105,107,153,155,216,218,227,235,238,253,267,270
+src/plugins/events.rs
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 15,102
+  s_6d2a9d5965e5b2::t_46267786921a12 32,120,198,211,226,233,307,328,373,384,399,408,414,420,422,458,460,468,470,473,487,489,493,499-500,508,510,534,566
+src/commands/mod.rs
+  s_6d2a9d5965e5b2::t_bef2680c187a18 2-6
+  s_6d2a9d5965e5b2::t_46267786921a12 101,103,170,172,576,583,594,596,619,635,637,652,674
+src/phoenix/bridge.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 208,212,501,534,551,742,824,906,916,926,930,949,984,1001,1060,1065,1073
+src/plugins/mod.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-12
+plugins/global-badges/Cargo.lock
+  s_6d2a9d5965e5b2::t_81e5f910abc041 97-104
+sdk/src/lib.rs
+  s_6d2a9d5965e5b2::t_1c5276b8be9e7a 54
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 1-53,55-126
+tools/workshop-patcher/src/arsc.rs
+  s_d193c2066420ec::t_7daa9130efd6ab 1
+docs/plugin-api.md
+  s_6d2a9d5965e5b2::t_f2c6b9373ea200 33,61
+  s_6d2a9d5965e5b2::t_974742520b6e8b 1-19,25,31,44-45,55-59
+.github/workflows/pr-check.yml
+  s_6d2a9d5965e5b2::t_974742520b6e8b 57,59
+src/plugins/catalog.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 14,17,50,54,58,62,121
+src/settings/widgets.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 587,789,1085,1166,1171,1505,1550
+tools/workshop-patcher/src/bytes.rs
+  s_d193c2066420ec::t_7daa9130efd6ab 1
+tools/workshop-patcher/src/manifest.rs
+  s_d193c2066420ec::t_ee18df93d59b1a 1
+plugins/petpet/src/lib.rs
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 22,29
+src/plugins/images.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 18,55
+src/commands/android.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 10,392,462,476,482,536,550,570,596,608,622
+src/settings/mobile.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 2,243,248,260,272,287,302,304,318,533,555,594,611,886
+sdk/Cargo.toml
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 1-14
+src/profiles/desktop.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 7,182,263,283,772
+src/plugins/network.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 85,88,96,99,112,115
+README.md
+  s_6d2a9d5965e5b2::t_974742520b6e8b 10-11,111,116-117,120,134-144
+  s_6d2a9d5965e5b2::t_c805914973d102 145-148
+plugins/reviewdb/Cargo.lock
+  s_6d2a9d5965e5b2::t_5aa4f7077e6e6b 97-104
+plugins/global-badges/Cargo.toml
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 5,9
+plugins/global-badges/src/lib.rs
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 20-21,27,29,62,75,103
+sdk/src/host.rs
+  s_6d2a9d5965e5b2::t_23291c3c694ea1 21,58
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 1-20,22-57,59-95
+examples/rust-plugin/Cargo.lock
+  s_6d2a9d5965e5b2::t_217e12ea358337 5-93,97-112
+src/plugins/wasm.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-4,7-144
+  s_6d2a9d5965e5b2::t_bef2680c187a18 5-6
+src/profiles/mod.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-7
+plugins/clear-urls/src/lib.rs
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 186-189
+src/plugins/diagnostics.rs
+  s_6d2a9d5965e5b2::t_bef2680c187a18 2,7-8,15,19,29
+  s_6d2a9d5965e5b2::t_46267786921a12 1,3-6,9-14,16-18,20-28,30-50
+Cargo.lock
+  s_6d2a9d5965e5b2::t_02b475aa5d335f 440,443-446
+src/phoenix/messages.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 13,112,117,141-142
+plugins/reviewdb/Cargo.toml
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 5,11
+Cargo.toml
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 5,27
+plugins/petpet/Cargo.toml
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 5,11
+src/settings/desktop.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 45,209,212,224,237,239,249,277,281,296,300,422,440,456-457,459,538,919-920,923,956-959,963,1028,1034,1054,1057,1143,1192-1193,1252,1263,1333,1360,1368
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a1402a4e8f7345a97941e2c7cf1a42faedfeb7c1",
+  "prompts": {},
+  "sessions": {
+    "s_6d2a9d5965e5b2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22ed0-80e1-7562-b157-9bb49c35cced",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Wolfkid200444 <32025746+Wolfkid200444@users.noreply.github.com>"
+    },
+    "s_d193c2066420ec": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22dbc-e9cb-7d33-b904-69434aacfd9b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Wolfkid200444 <32025746+Wolfkid200444@users.noreply.github.com>"
+    }
+  }
+}
