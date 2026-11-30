@@ -1,0 +1,24 @@
+src/bridge.rs
+  h_0d2b7dea709e7c 45,48-49,405-586,823,875,904-933,936-943,951
+src/commands.rs
+  h_0d2b7dea709e7c 332-335,408-542,587-596
+src/commands_android.rs
+  h_0d2b7dea709e7c 1-626
+src/lib.rs
+  h_0d2b7dea709e7c 7-8
+src/outgoing.rs
+  h_0d2b7dea709e7c 354-356,480-499,531-540,542,597
+src/plugin_context.rs
+  h_0d2b7dea709e7c 274-307,405-468
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9ac8fdf0bc332c30de041c6267c9ddd43b795ad0",
+  "prompts": {},
+  "humans": {
+    "h_0d2b7dea709e7c": {
+      "author": "Wolfkid200444 <32025746+Wolfkid200444@users.noreply.github.com>"
+    }
+  }
+}
