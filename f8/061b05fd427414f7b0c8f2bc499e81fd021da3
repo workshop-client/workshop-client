@@ -1,0 +1,138 @@
+plugins/petpet/Cargo.toml
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 5,11
+sdk/Cargo.toml
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 1-14
+.github/workflows/pr-check.yml
+  s_6d2a9d5965e5b2::t_974742520b6e8b 57,59
+src/plugins/events.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 15,32,102,120,198,211,226,233,307,328,373,384,399,408,414,420,422,458,460,468,470,473,487,489,493,499-500,508,510,534,566
+LICENSE
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 1-674
+src/settings/widgets.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 587,789,1085,1166,1171,1505,1550
+src/phoenix/loader.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-286
+src/plugins/mod.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-12
+NOTICE.md
+  s_6d2a9d5965e5b2::t_974742520b6e8b 3-5
+docs/plugin-api.md
+  s_6d2a9d5965e5b2::t_f2c6b9373ea200 33,61
+  s_6d2a9d5965e5b2::t_974742520b6e8b 1-19,25,31,44-45,55-59
+src/lib.rs
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 12
+  s_6d2a9d5965e5b2::t_46267786921a12 1-2,5,7,10-11
+docs/phoenix-linux.md
+  s_6d2a9d5965e5b2::t_46267786921a12 39
+src/plugins/network.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-331
+examples/rust-plugin/src/lib.rs
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 1-4,6,8-27
+src/phoenix/access.rs
+  s_6d2a9d5965e5b2::t_bef2680c187a18 37
+  s_6d2a9d5965e5b2::t_46267786921a12 1-36,38-105
+plugins/clear-urls/src/lib.rs
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 186-189
+build.rs
+  s_6d2a9d5965e5b2::t_974742520b6e8b 23-26,41-44,73
+examples/rust-plugin/Cargo.toml
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 5,14-16
+sdk/src/host.rs
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 1-20,22-57,59-95
+  s_6d2a9d5965e5b2::t_23291c3c694ea1 21,58
+src/phoenix/transport.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-756
+src/plugins/context.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-499
+src/settings/config.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 95,104,120
+sdk/src/lib.rs
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 1-53,55-126
+  s_6d2a9d5965e5b2::t_1c5276b8be9e7a 54
+src/commands/mod.rs
+  s_6d2a9d5965e5b2::t_bef2680c187a18 2-6
+  s_6d2a9d5965e5b2::t_46267786921a12 1,7-691
+plugins/reviewdb/Cargo.toml
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 5,11
+plugins/reviewdb/src/lib.rs
+  s_6d2a9d5965e5b2::t_f2c6b9373ea200 9,28
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 24,31
+src/commands/android.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-626
+src/phoenix/messages.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-146
+src/phoenix/mod.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-11
+src/plugins/assets.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-445
+plugins/clear-urls/Cargo.toml
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 5,12-14
+src/plugins/diagnostics.rs
+  s_6d2a9d5965e5b2::t_bef2680c187a18 2,7-8,15,19,29
+  s_6d2a9d5965e5b2::t_46267786921a12 1,3-6,9-14,16-18,20-28,30-50
+plugins/petpet/src/lib.rs
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 22,29
+plugins/global-badges/src/lib.rs
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 20-21,27,29,62,75,103
+plugins/global-badges/Cargo.toml
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 5,9
+tools/workshop-patcher/Cargo.toml
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 5
+README.md
+  s_6d2a9d5965e5b2::t_974742520b6e8b 10-11,111,116-117,120,134-135
+src/commands/desktop.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-841
+src/phoenix/bridge.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-1095
+src/profiles/android.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-1434
+src/profiles/tabs.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-274
+src/profiles/desktop.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-935
+src/plugins/images.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-76
+src/settings/desktop.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 45,209,212,224,237,239,249,277,281,296,300,422,440,456-457,459,538,919-920,923,956-959,963,1028,1034,1054,1057,1143,1192-1193,1252,1263,1333,1360,1368
+Cargo.toml
+  s_6d2a9d5965e5b2::t_94fe6caf552cdb 5,27
+src/settings/mobile.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 2,243,248,260,272,287,302,304,318,533,555,594,611,886
+src/plugins/catalog.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-130
+src/plugins/registry.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-365
+src/plugins/wasm.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-4,7-144
+  s_6d2a9d5965e5b2::t_bef2680c187a18 5-6
+src/profiles/mod.rs
+  s_6d2a9d5965e5b2::t_46267786921a12 1-7
+Cargo.lock
+  s_6d2a9d5965e5b2::t_02b475aa5d335f 440,443-446
+examples/rust-plugin/Cargo.lock
+  s_6d2a9d5965e5b2::t_217e12ea358337 5-93,97-112
+plugins/clear-urls/Cargo.lock
+  s_6d2a9d5965e5b2::t_64a394737cf1fa 8-14
+plugins/global-badges/Cargo.lock
+  s_6d2a9d5965e5b2::t_81e5f910abc041 97-104
+plugins/petpet/Cargo.lock
+  s_6d2a9d5965e5b2::t_b7133fa1281f22 296-303
+plugins/reviewdb/Cargo.lock
+  s_6d2a9d5965e5b2::t_5aa4f7077e6e6b 97-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f8061b05fd427414f7b0c8f2bc499e81fd021da3",
+  "prompts": {},
+  "sessions": {
+    "s_6d2a9d5965e5b2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22ed0-80e1-7562-b157-9bb49c35cced",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Wolfkid200444 <32025746+Wolfkid200444@users.noreply.github.com>"
+    }
+  }
+}
