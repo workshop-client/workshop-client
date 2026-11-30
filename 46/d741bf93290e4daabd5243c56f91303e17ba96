@@ -1,0 +1,41 @@
+README.md
+  s_e5dc078669ac93::t_ce1d74b2130fce 15-17
+plugins/clear-urls/README.md
+  s_862eb7e0ff1679::t_c8215c156d6adb 3-4
+examples/settings_probe.rs
+  s_526c80111d5ffe::t_2bdb94e3dd6228 42-47
+plugins/petpet/README.md
+  s_862eb7e0ff1679::t_966d55a0c27b23 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "46d741bf93290e4daabd5243c56f91303e17ba96",
+  "prompts": {},
+  "sessions": {
+    "s_526c80111d5ffe": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22e57-1a63-7d41-b217-ad947ea70555",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Wolfkid200444 <32025746+Wolfkid200444@users.noreply.github.com>"
+    },
+    "s_862eb7e0ff1679": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21909-e489-7ae0-85f2-b465e92078b9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Wolfkid200444 <32025746+Wolfkid200444@users.noreply.github.com>"
+    },
+    "s_e5dc078669ac93": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d21-d759-74d3-9d4e-eadbbb04f3d4",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Wolfkid200444 <32025746+Wolfkid200444@users.noreply.github.com>"
+    }
+  }
+}
