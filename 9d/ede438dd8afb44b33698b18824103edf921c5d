@@ -1,0 +1,40 @@
+.github/workflows/pr-check.yml
+  h_0d2b7dea709e7c 1-63
+.github/workflows/publish-plugins.yml
+  h_0d2b7dea709e7c 1-166
+.gitignore
+  h_0d2b7dea709e7c 3
+build.rs
+  h_0d2b7dea709e7c 1-5,7-10,12-15,17-18,20-33,35-47,49-52,55-67,69-72,74-78,80,82-87
+plugins/clear-urls/manifest.json
+  h_0d2b7dea709e7c 4
+plugins/global-badges/manifest.json
+  h_0d2b7dea709e7c 4
+src/bridge.rs
+  h_0d2b7dea709e7c 205,209,385,425,507,589,599,609,613,632,666,683,712,717
+src/lib.rs
+  h_0d2b7dea709e7c 1,5-6,13-16
+src/loader.rs
+  h_0d2b7dea709e7c 1-11,13-18,20,22-59,61-70,72,74-75,77-87,89,91-94,96-116,118,121-228,230-234,236-250,253,257-258,260-267
+src/outgoing.rs
+  h_0d2b7dea709e7c 1-19,21-26,28-40,42-47,49-54,56-62,64-80,82-92,94-97,99-100,102-107,109-113,115-117,119-122,124-153,155-162,164-178,180-186,188-189,191-206,218-224,226-294,296-346,348,351-368,370-373,375-378,380-393,395-396,398-568,570-573,575-602,604-611,613-635,637-658,660-707,710
+src/plugin_network.rs
+  h_0d2b7dea709e7c 44,47
+src/plugins.rs
+  h_0d2b7dea709e7c 36,40
+src/settings/mobile.rs
+  h_0d2b7dea709e7c 2,242-243,248,287,304,882
+src/settings/mod.rs
+  h_0d2b7dea709e7c 1,5-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9dede438dd8afb44b33698b18824103edf921c5d",
+  "prompts": {},
+  "humans": {
+    "h_0d2b7dea709e7c": {
+      "author": "Wolfkid200444 <32025746+Wolfkid200444@users.noreply.github.com>"
+    }
+  }
+}
