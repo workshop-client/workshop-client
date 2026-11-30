@@ -1,0 +1,19 @@
+README.md
+  s_e5dc078669ac93::t_5bd22fafea8c56 59-60,76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1403e609546add38de227a0701d1ab76750a75cc",
+  "prompts": {},
+  "sessions": {
+    "s_e5dc078669ac93": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d21-d759-74d3-9d4e-eadbbb04f3d4",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Wolfkid200444 <32025746+Wolfkid200444@users.noreply.github.com>"
+    }
+  }
+}
