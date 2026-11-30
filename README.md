@@ -43,6 +43,38 @@ cargo run -- inspect /path/to/Discord.AppImage
 > [!NOTE]
 > `cargo build` builds both the launcher and `libworkshop_client.so`—keep them together when copying builds. If the project path contains spaces, the launcher automatically stages the shared library under `~/.local/lib/workshop-client` for `LD_PRELOAD`.
 
+## Android Setup (ARM64)
+
+Workshop Client can be built and patched into a standalone Android APK (`com.discord.workshop`, installed side-by-side with stock Discord) using [scripts/build-android.sh](scripts/build-android.sh).
+
+### Prerequisites
+
+- **Rust `aarch64-linux-android` target** (installed in `.local/rustup` / `.local/cargo`, or via `rustup target add aarch64-linux-android`)
+- **Android NDK r27d** extracted at `.local/android-ndk/android-ndk-r27d`
+- **Android SDK tools** on `PATH`: `apksigner` and `adb`
+- **Discord Phoenix Android split APKs** (`base.apk`, `config.arm64_v8a.apk`, `config.xxhdpi.apk`, `config.en.apk`) in `.local/apks/357200` (or set `WORKSHOP_ANDROID_APKS`)
+- **APK patcher binary** at `.local/patcher-bin/patcher` (or set `WORKSHOP_PATCHER`)
+
+### Build & Install via ADB
+
+A shared dev signing keystore ([scripts/workshop.jks](scripts/workshop.jks)) and config ([scripts/signing.env](scripts/signing.env)) are included in the repository, so no keystore setup is required.
+
+Enable **USB Debugging** on your Android device, connect it via USB, and verify it appears in `adb devices`. Then run:
+
+```sh
+# Build and sign target/android/workshop-client-arm64.apk
+./scripts/build-android.sh
+
+# Build, sign, and install com.discord.workshop over ADB
+./scripts/build-android.sh --install
+```
+
+### Android Environment Variables
+
+- `WORKSHOP_ANDROID_APKS` — Directory containing the split APKs (defaults to `.local/apks/357200`).
+- `WORKSHOP_PATCHER` — Path to the APK patcher binary (defaults to `.local/patcher-bin/patcher`).
+- `WORKSHOP_SIGNING_ENV` — Path to the signing config file (defaults to `.local/keys/signing.env` if present, otherwise `scripts/signing.env`).
+
 ## Writing Plugins
 
 Plugins target core WebAssembly (`wasm32-unknown-unknown`) with an explicit host ABI—no WASI imports or `wasm-bindgen` glue. Any language that compiles to compatible core WASM can be used.

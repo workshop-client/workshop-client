@@ -13,7 +13,13 @@ done
 NDK="$PWD/.local/android-ndk/android-ndk-r27d/toolchains/llvm/prebuilt/linux-x86_64/bin"
 APKS_DIR="${WORKSHOP_ANDROID_APKS:-$PWD/.local/apks/357200}"
 PATCHER="${WORKSHOP_PATCHER:-$PWD/.local/patcher-bin/patcher}"
-SIGNING_ENV="${WORKSHOP_SIGNING_ENV:-$PWD/.local/keys/signing.env}"
+if [ -n "${WORKSHOP_SIGNING_ENV:-}" ]; then
+  SIGNING_ENV="$WORKSHOP_SIGNING_ENV"
+elif [ -f "$PWD/.local/keys/signing.env" ]; then
+  SIGNING_ENV="$PWD/.local/keys/signing.env"
+else
+  SIGNING_ENV="$PWD/scripts/signing.env"
+fi
 OUT_APK="$PWD/target/android/workshop-client-arm64.apk"
 TMP_APK="$PWD/target/android/workshop-client-arm64.merged.apk"
 
