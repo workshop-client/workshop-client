@@ -56,7 +56,7 @@ Workshop Client can be built and patched into a standalone Android APK (`com.dis
 
 ### Build & Install via ADB
 
-The bundled packager merges APK archive entries and copies in the native library. It preserves the input package ID and launcher behavior. The commands below require a compatible patcher or inputs already prepared to load Workshop under `com.discord.workshop`.
+The bundled packager combines the split resources, prepares the manifest for standalone installation, and sets the package ID and display name to `com.discord.workshop` and **Workshop Client**. Phoenix startup and Workshop plugin loading require a compatible host build.
 
 A shared dev signing keystore ([scripts/workshop.jks](scripts/workshop.jks)) and config ([scripts/signing.env](scripts/signing.env)) are included in the repository, so no keystore setup is required.
 

@@ -99,9 +99,9 @@ export AR_aarch64_linux_android="$NDK/llvm-ar"
 echo "==> Building libworkshop_client.so (aarch64-linux-android)..."
 .local/cargo/bin/cargo build --lib --no-default-features --profile dist --target aarch64-linux-android
 
-if [ -z "${WORKSHOP_PATCHER:-}" ] && [ ! -x "$PATCHER" ]; then
+if [ -z "${WORKSHOP_PATCHER:-}" ]; then
   echo "==> Building workshop-patcher..."
-  .local/cargo/bin/cargo build --manifest-path "$PWD/tools/workshop-patcher/Cargo.toml" --release
+  .local/cargo/bin/cargo build --locked --manifest-path "$PWD/tools/workshop-patcher/Cargo.toml" --release
 fi
 
 mkdir -p "$PWD/target/android"

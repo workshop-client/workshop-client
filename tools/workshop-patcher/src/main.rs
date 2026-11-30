@@ -1,12 +1,39 @@
 //! Workshop Android APK merger and loader packager.
+mod arsc;
+mod bytes;
+mod manifest;
+
 use anyhow::{Context, Result, bail};
 use std::{
+    borrow::Cow,
     collections::HashSet,
     fs::{self, File},
     io::{Read, Write},
     path::PathBuf,
 };
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
+
+const RESOURCE_TABLE: &str = "resources.arsc";
+
+#[derive(Debug)]
+enum Error {
+    Overflow,
+    Truncated,
+    Resources(String),
+    Manifest(String),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Overflow => f.write_str("resource table offset exceeds 32 bits"),
+            Self::Truncated => f.write_str("truncated resource table"),
+            Self::Resources(message) | Self::Manifest(message) => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
 
 struct Args {
     package: Option<String>,
@@ -88,23 +115,60 @@ fn is_stale_signature(name: &str) -> bool {
     false
 }
 
+fn merge_resource_tables(splits: &[PathBuf], package: Option<&str>) -> Result<Option<Vec<u8>>> {
+    let mut base = Vec::new();
+    let mut configs = Vec::new();
+    for (index, path) in splits.iter().enumerate() {
+        let mut archive = ZipArchive::new(File::open(path)?)?;
+        match archive.by_name(RESOURCE_TABLE) {
+            Ok(mut entry) if index == 0 => {
+                entry.read_to_end(&mut base)?;
+            }
+            Ok(mut entry) => {
+                let mut table = Vec::new();
+                entry.read_to_end(&mut table)?;
+                configs.push(Cow::Owned(table));
+            }
+            Err(zip::result::ZipError::FileNotFound) => {}
+            Err(error) => return Err(error).with_context(|| format!("reading {}", path.display())),
+        }
+    }
+    if configs.is_empty() && (package.is_none() || base.is_empty()) {
+        return Ok(None);
+    }
+    if base.is_empty() {
+        bail!("the first APK must contain the base resource table");
+    }
+    let merged = arsc::merge(&base, &configs, package).context("merging APK resource tables")?;
+    Ok(Some(merged))
+}
+
 fn main() -> Result<()> {
     let args = parse_args()?;
-    let _ = (&args.package, &args.label);
+    let rewrite_manifest = args.package.is_some() || args.label.is_some();
 
     if let Some(parent) = args.out.parent() {
         fs::create_dir_all(parent)?;
     }
 
-    let out_file = File::create(&args.out)
-        .with_context(|| format!("creating {}", args.out.display()))?;
+    let merged_resources = merge_resource_tables(&args.splits, args.package.as_deref())?;
+
+    let out_file =
+        File::create(&args.out).with_context(|| format!("creating {}", args.out.display()))?;
     let mut writer = ZipWriter::new(out_file);
     let mut seen = HashSet::new();
     let mut buf = Vec::new();
 
-    for split_path in &args.splits {
-        let file = File::open(split_path)
-            .with_context(|| format!("opening {}", split_path.display()))?;
+    if let Some(resources) = merged_resources {
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        writer.start_file(RESOURCE_TABLE, options.with_alignment(4))?;
+        writer.write_all(&resources)?;
+        seen.insert(RESOURCE_TABLE.to_owned());
+    }
+
+    for (split_index, split_path) in args.splits.iter().enumerate() {
+        let file =
+            File::open(split_path).with_context(|| format!("opening {}", split_path.display()))?;
         let mut archive = ZipArchive::new(file)
             .with_context(|| format!("reading zip {}", split_path.display()))?;
 
@@ -118,16 +182,31 @@ fn main() -> Result<()> {
                 continue;
             }
 
-            let method = if name == "resources.arsc" || name.ends_with(".so") {
+            buf.clear();
+            entry.read_to_end(&mut buf)?;
+            if name == "AndroidManifest.xml" && rewrite_manifest {
+                if split_index != 0 {
+                    bail!("the first APK must contain AndroidManifest.xml");
+                }
+                buf = manifest::patch(
+                    &buf,
+                    args.package.as_deref().unwrap_or(manifest::ORIGINAL),
+                    args.label.as_deref(),
+                )
+                .context("rewriting the base APK manifest")?;
+            }
+
+            let method = if name == RESOURCE_TABLE || name.ends_with(".so") {
                 CompressionMethod::Stored
             } else {
                 entry.compression()
             };
 
-            let options = SimpleFileOptions::default().compression_method(method);
+            let alignment = if name.ends_with(".so") { 16384 } else { 4 };
+            let options = SimpleFileOptions::default()
+                .compression_method(method)
+                .with_alignment(alignment);
             writer.start_file(&name, options)?;
-            buf.clear();
-            entry.read_to_end(&mut buf)?;
             writer.write_all(&buf)?;
         }
     }
@@ -143,7 +222,7 @@ fn main() -> Result<()> {
                 .with_context(|| format!("reading loader {}", loader_path.display()))?;
             let options =
                 SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-            writer.start_file(&target, options)?;
+            writer.start_file(&target, options.with_alignment(16384))?;
             writer.write_all(&loader_bytes)?;
         }
     }
