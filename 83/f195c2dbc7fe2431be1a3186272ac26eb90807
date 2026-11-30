@@ -1,0 +1,39 @@
+NOTICE.md
+  s_d193c2066420ec::t_73bb70523cd8ac 5
+  s_d193c2066420ec::t_7daa9130efd6ab 6
+scripts/build-android.sh
+  s_d193c2066420ec::t_9d137331bd1b49 102,104
+README.md
+  s_d193c2066420ec::t_73bb70523cd8ac 59
+tools/workshop-patcher/src/arsc.rs
+  s_d193c2066420ec::t_e1633621e275cb 99-103,169-193,195-210,377-381,528-537
+  s_d193c2066420ec::t_ee18df93d59b1a 98,168,194,211-212,386,522
+  s_d193c2066420ec::t_9d137331bd1b49 376
+  s_d193c2066420ec::t_7daa9130efd6ab 1-97,104-167,213-375,382-385,387-521,523-527,538-563
+tools/workshop-patcher/src/bytes.rs
+  s_d193c2066420ec::t_7daa9130efd6ab 1-42
+tools/workshop-patcher/src/main.rs
+  s_d193c2066420ec::t_7daa9130efd6ab 2-3,5,8,16-22,24-30,32-37,119-135,137-141,143-144,155-157,162-163,165-167,170-171,199
+  s_d193c2066420ec::t_ee18df93d59b1a 4,23,31,118,136,142,148,154,164,169,185-194,197-198,205-208,225
+  s_d193c2066420ec::t_e1633621e275cb 195-196
+  s_d193c2066420ec::t_be196e46d72044 145,168
+tools/workshop-patcher/src/manifest.rs
+  s_d193c2066420ec::t_ee18df93d59b1a 1-7,9-10,14-37,82-85,88-90,98-101,107-109,163-165,168-173,180-182,224,289,316,343,393-395,401-404,413
+  s_d193c2066420ec::t_e1633621e275cb 8,11-13,38-81,86-87,91-97,102-106,110-162,166-167,174-179,183-223,225-288,290-315,317-342,344-392,396-400,405-412
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "83f195c2dbc7fe2431be1a3186272ac26eb90807",
+  "prompts": {},
+  "sessions": {
+    "s_d193c2066420ec": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22dbc-e9cb-7d33-b904-69434aacfd9b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Wolfkid200444 <32025746+Wolfkid200444@users.noreply.github.com>"
+    }
+  }
+}
