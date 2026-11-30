@@ -53,9 +53,10 @@ Workshop Client can be built and patched into a standalone Android APK (`com.dis
 - **Android NDK r27d** extracted at `.local/android-ndk/android-ndk-r27d`
 - **Android SDK tools** on `PATH`: `apksigner` and `adb`
 - **Discord Phoenix Android split APKs** (`base.apk`, `config.arm64_v8a.apk`, `config.xxhdpi.apk`, `config.en.apk`) in `.local/apks/357200` (or set `WORKSHOP_ANDROID_APKS`)
-- **APK patcher binary** at `.local/patcher-bin/patcher` (or set `WORKSHOP_PATCHER`)
 
 ### Build & Install via ADB
+
+The bundled packager merges APK archive entries and copies in the native library. It preserves the input package ID and launcher behavior. The commands below require a compatible patcher or inputs already prepared to load Workshop under `com.discord.workshop`.
 
 A shared dev signing keystore ([scripts/workshop.jks](scripts/workshop.jks)) and config ([scripts/signing.env](scripts/signing.env)) are included in the repository, so no keystore setup is required.
 
@@ -72,7 +73,7 @@ Enable **USB Debugging** on your Android device, connect it via USB, and verify 
 ### Android Environment Variables
 
 - `WORKSHOP_ANDROID_APKS` — Directory containing the split APKs (defaults to `.local/apks/357200`).
-- `WORKSHOP_PATCHER` — Path to the APK patcher binary (defaults to `.local/patcher-bin/patcher`).
+- `WORKSHOP_PATCHER` — Optional path to override the built-in [tools/workshop-patcher](tools/workshop-patcher) binary.
 - `WORKSHOP_SIGNING_ENV` — Path to the signing config file (defaults to `.local/keys/signing.env` if present, otherwise `scripts/signing.env`).
 
 ## Writing Plugins

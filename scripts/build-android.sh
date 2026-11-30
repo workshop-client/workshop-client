@@ -12,7 +12,7 @@ done
 
 NDK="$PWD/.local/android-ndk/android-ndk-r27d/toolchains/llvm/prebuilt/linux-x86_64/bin"
 APKS_DIR="${WORKSHOP_ANDROID_APKS:-$PWD/.local/apks/357200}"
-PATCHER="${WORKSHOP_PATCHER:-$PWD/.local/patcher-bin/patcher}"
+PATCHER="${WORKSHOP_PATCHER:-$PWD/tools/workshop-patcher/target/release/workshop-patcher}"
 if [ -n "${WORKSHOP_SIGNING_ENV:-}" ]; then
   SIGNING_ENV="$WORKSHOP_SIGNING_ENV"
 elif [ -f "$PWD/.local/keys/signing.env" ]; then
@@ -38,6 +38,11 @@ export AR_aarch64_linux_android="$NDK/llvm-ar"
 
 echo "==> Building libworkshop_client.so (aarch64-linux-android)..."
 .local/cargo/bin/cargo build --lib --no-default-features --profile dist --target aarch64-linux-android
+
+if [ -z "${WORKSHOP_PATCHER:-}" ] && [ ! -x "$PATCHER" ]; then
+  echo "==> Building workshop-patcher..."
+  .local/cargo/bin/cargo build --manifest-path "$PWD/tools/workshop-patcher/Cargo.toml" --release
+fi
 
 mkdir -p "$PWD/target/android"
 echo "==> Patching & merging split APKs as com.discord.workshop..."
