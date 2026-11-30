@@ -3,9 +3,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 INSTALL=0
+INSTALL_SPLITS=0
 for arg in "$@"; do
   case "$arg" in
     --install) INSTALL=1 ;;
+    --install-splits) INSTALL_SPLITS=1 ;;
     *) echo "Unknown argument: $arg" >&2; exit 1 ;;
   esac
 done
@@ -34,6 +36,59 @@ if [ ! -f "$SIGNING_ENV" ]; then
 fi
 # shellcheck source=/dev/null
 source "$SIGNING_ENV"
+
+if [ "$INSTALL_SPLITS" -eq 1 ]; then
+  if [ "$INSTALL" -eq 1 ]; then
+    echo "Choose either --install or --install-splits." >&2
+    exit 1
+  fi
+
+  split_dir=$(mktemp -d)
+  trap 'rm -rf -- "$split_dir"' EXIT
+  signed_splits=()
+  version_code=
+  version_pattern=" versionCode='([0-9]+)'"
+  for name in base config.arm64_v8a config.xxhdpi config.en; do
+    input="$APKS_DIR/$name.apk"
+    package_info=$(aapt dump badging "$input")
+    case "$package_info" in
+      "package: name='com.discord.workshop' "*) ;;
+      *)
+        echo "$input must be built as com.discord.workshop before split installation." >&2
+        exit 1
+        ;;
+    esac
+
+    package_line=${package_info%%$'\n'*}
+    if [[ ! "$package_line" =~ $version_pattern ]]; then
+      echo "Cannot read the version code from $input." >&2
+      exit 1
+    fi
+    version_code=${version_code:-${BASH_REMATCH[1]}}
+    if [[ "${BASH_REMATCH[1]}" != "$version_code" ]] ||
+       { [[ "$name" == base ]] && [[ "$package_line" == *" split="* ]]; } ||
+       { [[ "$name" != base ]] && [[ "$package_line" != *" split='$name'"* ]]; }; then
+      echo "Unexpected split name or version code in $input." >&2
+      exit 1
+    fi
+
+    signed_splits+=("$split_dir/$name.apk")
+  done
+
+  for output in "${signed_splits[@]}"; do
+    apksigner sign \
+      --ks "$WORKSHOP_KEYSTORE" \
+      --ks-key-alias "$WORKSHOP_KEY_ALIAS" \
+      --ks-pass "pass:$WORKSHOP_KEY_PASS" \
+      --key-pass "pass:$WORKSHOP_KEY_PASS" \
+      --out "$output" \
+      "$APKS_DIR/${output##*/}"
+    apksigner verify "$output"
+  done
+
+  adb install-multiple -r "${signed_splits[@]}"
+  exit 0
+fi
 
 export RUSTUP_HOME="$PWD/.local/rustup"
 export CARGO_HOME="$PWD/.local/cargo"

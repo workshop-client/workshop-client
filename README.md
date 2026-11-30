@@ -70,6 +70,18 @@ Enable **USB Debugging** on your Android device, connect it via USB, and verify 
 ./scripts/build-android.sh --install
 ```
 
+### Install Workshop splits
+
+If you already have a matching split set built as `com.discord.workshop` with
+the Workshop loader included, install the four APKs in one ADB session:
+
+```sh
+WORKSHOP_ANDROID_APKS=/path/to/workshop-splits ./scripts/build-android.sh --install-splits
+```
+
+The script signs all four APKs with the same Workshop key and preserves the split
+metadata. Stock Discord splits use `com.discord` and fail the package check.
+
 ### Installation errors
 
 Keep stock Discord installed. The build checks that the merged APK has the
