@@ -1,0 +1,19 @@
+scripts/signing.env
+  s_e5dc078669ac93::t_0d6aefd884c8fc 1-3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "59601e8257a5a17db4efffc603257b030f96e5b8",
+  "prompts": {},
+  "sessions": {
+    "s_e5dc078669ac93": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d21-d759-74d3-9d4e-eadbbb04f3d4",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Wolfkid200444 <32025746+Wolfkid200444@users.noreply.github.com>"
+    }
+  }
+}
