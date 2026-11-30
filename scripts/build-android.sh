@@ -23,6 +23,11 @@ fi
 OUT_APK="$PWD/target/android/workshop-client-arm64.apk"
 TMP_APK="$PWD/target/android/workshop-client-arm64.merged.apk"
 
+if ! command -v aapt >/dev/null; then
+  echo "Missing aapt from Android SDK Build Tools. Add it to PATH." >&2
+  exit 1
+fi
+
 if [ ! -f "$SIGNING_ENV" ]; then
   echo "Missing signing config: $SIGNING_ENV" >&2
   exit 1
@@ -56,6 +61,24 @@ echo "==> Patching & merging split APKs as com.discord.workshop..."
   "$APKS_DIR/config.arm64_v8a.apk" \
   "$APKS_DIR/config.xxhdpi.apk" \
   "$APKS_DIR/config.en.apk"
+
+package_info=$(aapt dump badging "$TMP_APK")
+case "$package_info" in
+  "package: name='com.discord.workshop' "*) ;;
+  *)
+    echo "Expected package com.discord.workshop. The bundled packager preserves the input package ID." >&2
+    echo "Use Workshop-prepared APK inputs. Keep your existing Discord installation." >&2
+    exit 1
+    ;;
+esac
+
+manifest=$(aapt dump xmltree "$TMP_APK" AndroidManifest.xml)
+split_required='android:isSplitRequired\([^)]*\)=\(type 0x12\)0xffffffff'
+if [[ "$manifest" == *"android:requiredSplitTypes("* ]] ||
+   [[ "$manifest" =~ $split_required ]]; then
+  echo "The merged APK still declares required splits. Use inputs prepared for a standalone install." >&2
+  exit 1
+fi
 
 echo "==> Signing APK with persistent Workshop keystore..."
 apksigner sign \

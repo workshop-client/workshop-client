@@ -51,7 +51,7 @@ Workshop Client can be built and patched into a standalone Android APK (`com.dis
 
 - **Rust `aarch64-linux-android` target** (installed in `.local/rustup` / `.local/cargo`, or via `rustup target add aarch64-linux-android`)
 - **Android NDK r27d** extracted at `.local/android-ndk/android-ndk-r27d`
-- **Android SDK tools** on `PATH`: `apksigner` and `adb`
+- **Android SDK tools** on `PATH`: `aapt`, `apksigner`, and `adb`
 - **Discord Phoenix Android split APKs** (`base.apk`, `config.arm64_v8a.apk`, `config.xxhdpi.apk`, `config.en.apk`) in `.local/apks/357200` (or set `WORKSHOP_ANDROID_APKS`)
 
 ### Build & Install via ADB
@@ -68,6 +68,19 @@ Enable **USB Debugging** on your Android device, connect it via USB, and verify 
 
 # Build, sign, and install com.discord.workshop over ADB
 ./scripts/build-android.sh --install
+```
+
+### Installation errors
+
+Keep stock Discord installed. The build checks that the merged APK has the
+`com.discord.workshop` package ID and declares no required splits before signing.
+If Android still reports that the APK is incompatible, collect the exact
+installer error and the device's supported ABIs and SDK version:
+
+```sh
+adb install -r target/android/workshop-client-arm64.apk
+adb shell getprop ro.product.cpu.abilist
+adb shell getprop ro.build.version.sdk
 ```
 
 ### Android Environment Variables
