@@ -1,0 +1,32 @@
+build.rs
+  h_0d2b7dea709e7c 15,96-126
+plugins/petpet/Cargo.lock
+  h_0d2b7dea709e7c 11-16,19-25,27-33,86-123,156-174,177,179,197-208,291,293-294,309-323
+plugins/petpet/Cargo.toml
+  h_0d2b7dea709e7c 3,11
+plugins/petpet/manifest.json
+  h_0d2b7dea709e7c 4-5,7
+plugins/petpet/src/lib.rs
+  h_0d2b7dea709e7c 1-3,9-11,13,91,93-116,120-127,138,140-192,195-196,201,207,222-224,229-234,237-247,263-267,273,335-340,342,345,348,355-358,360-363,375-376,384-387,392,410-412,456
+src/commands.rs
+  h_0d2b7dea709e7c 24,38,50,336,373,401,436,444-448,451-487,489-496,501,504
+src/commands_desktop.rs
+  h_0d2b7dea709e7c 2,6,8,17-18,30-32,112-122,317,319,321,324-375,378-382,450-463,465-466
+src/plugin_context.rs
+  h_0d2b7dea709e7c 25,32,39,47-50,142,149-183,206,210-246,255-267,274-373,379,382,389,392,400
+src/plugin_events.rs
+  h_0d2b7dea709e7c 136,165-192,225-230,297,300,303-308
+src/settings/desktop.rs
+  h_0d2b7dea709e7c 113-156,162,307-348,427-465,603-609
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2470f9a707ccb3f8161709cd30e40e464b9b070b",
+  "prompts": {},
+  "humans": {
+    "h_0d2b7dea709e7c": {
+      "author": "Wolfkid200444 <32025746+Wolfkid200444@users.noreply.github.com>"
+    }
+  }
+}
