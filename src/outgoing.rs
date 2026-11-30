@@ -529,6 +529,9 @@ mod platform {
             return Action::Pass;
         };
         crate::commands_android::observe_channel_from_path(&path);
+        if method == "GET" {
+            crate::profile_mobile::observe_request(&path);
+        }
 
         let req_id = call.args.field(keys.id).and_then(Value::as_i32);
         if method == "POST"
@@ -539,8 +542,14 @@ mod platform {
             return Action::Drop;
         }
 
+        let reviewdb_consent = method == "POST"
+            && req_id
+                .is_some_and(|id| crate::profile_mobile::track_reviewdb_consent(url, &path, id));
+
         if let Some(id) = req_id
-            && (is_watched_response(&method, &path) || HTTP_KEYS.get().is_none())
+            && (reviewdb_consent
+                || is_watched_response(&method, &path)
+                || HTTP_KEYS.get().is_none())
         {
             let mut map = IN_FLIGHT.lock().unwrap_or_else(PoisonError::into_inner);
             if map.len() > 256 {
@@ -692,7 +701,9 @@ mod platform {
                 continue;
             }
 
-            let new_body = if base.contains("/channels/") && base.ends_with("/messages") {
+            let new_body = if base == "/oauth2/authorize" {
+                crate::profile_mobile::complete_reviewdb_consent(id, status, body)
+            } else if base.contains("/channels/") && base.ends_with("/messages") {
                 rewrite_message_list(body)
             } else if base.contains("badge")
                 || crate::commands::is_command_index_path(base)

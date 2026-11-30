@@ -1,0 +1,10 @@
+{
+  "id": "reviewdb",
+  "name": "ReviewDB",
+  "version": "1.0.0",
+  "description": "Adds a ReviewDB tab to user profiles to read, write, vote on, and manage user reviews.",
+  "network_hosts": [
+    "manti.vendicated.dev"
+  ],
+  "image_hosts": []
+}

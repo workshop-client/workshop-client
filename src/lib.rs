@@ -28,6 +28,11 @@ mod plugin_images;
 mod plugin_network;
 mod plugin_registry;
 mod plugins;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod profile_desktop;
+#[cfg(target_os = "android")]
+mod profile_mobile;
+mod profile_tabs;
 mod settings;
 use anyhow::{Context, Result, bail};
 use wasmi::{Caller, Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuilder};

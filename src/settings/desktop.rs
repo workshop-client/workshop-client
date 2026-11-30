@@ -33,6 +33,360 @@ static UI_STATE: Mutex<UiState> = Mutex::new(UiState {
     selected_plugin: None,
 });
 
+const REVIEWDB_LOGIN: u64 = 21;
+const REVIEWDB_CONNECT: u64 = 22;
+const REVIEWDB_CANCEL: u64 = 23;
+const REVIEWDB_USE_TOKEN: u64 = 24;
+
+struct ReviewDbLogin {
+    open: bool,
+    pending: bool,
+    token: String,
+    notice: Option<crate::profile_tabs::TabNotice>,
+}
+
+static REVIEWDB: Mutex<ReviewDbLogin> = Mutex::new(ReviewDbLogin {
+    open: false,
+    pending: false,
+    token: String::new(),
+    notice: None,
+});
+
+fn authorize_reviewdb() -> Result<String> {
+    use std::{
+        io::{Read, Write},
+        os::{fd::AsRawFd, unix::net::UnixStream},
+        path::PathBuf,
+        time::Duration,
+    };
+
+    fn send(socket: &mut UnixStream, opcode: u32, body: &[u8]) -> Result<()> {
+        socket.write_all(&opcode.to_le_bytes())?;
+        socket.write_all(&(body.len() as u32).to_le_bytes())?;
+        socket.write_all(body)?;
+        Ok(())
+    }
+
+    fn receive(socket: &mut UnixStream) -> Result<serde_json::Value> {
+        loop {
+            let mut header = [0; 8];
+            socket.read_exact(&mut header)?;
+            let opcode = u32::from_le_bytes(header[..4].try_into()?);
+            let length = u32::from_le_bytes(header[4..].try_into()?) as usize;
+            anyhow::ensure!(length <= 64 * 1024, "Discord RPC response is too large");
+            let mut body = vec![0; length];
+            socket.read_exact(&mut body)?;
+            match opcode {
+                1 => return Ok(serde_json::from_slice(&body)?),
+                3 => send(socket, 4, &body)?,
+                _ => bail!("Discord closed the authorization request"),
+            }
+        }
+    }
+
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+    let mut socket = runtime
+        .into_iter()
+        .chain([std::env::temp_dir()])
+        .flat_map(|dir| (0..10).map(move |index| dir.join(format!("discord-ipc-{index}"))))
+        .filter_map(|path| UnixStream::connect(path).ok())
+        .find(|socket| {
+            // Another Discord installation may own discord-ipc-0.
+            let mut credentials: libc::ucred = unsafe { std::mem::zeroed() };
+            let mut length = size_of::<libc::ucred>() as libc::socklen_t;
+            let status = unsafe {
+                libc::getsockopt(
+                    socket.as_raw_fd(),
+                    libc::SOL_SOCKET,
+                    libc::SO_PEERCRED,
+                    (&mut credentials as *mut libc::ucred).cast(),
+                    &mut length,
+                )
+            };
+            status == 0 && credentials.pid as u32 == std::process::id()
+        })
+        .context("Phoenix's Discord RPC socket is unavailable")?;
+
+    const CLIENT_ID: &str = "915703782174752809";
+    socket.set_write_timeout(Some(Duration::from_secs(5)))?;
+    socket.set_read_timeout(Some(Duration::from_secs(5)))?;
+    let hello = serde_json::json!({ "v": 1, "client_id": CLIENT_ID });
+    send(&mut socket, 0, &serde_json::to_vec(&hello)?)?;
+    anyhow::ensure!(
+        receive(&mut socket)?["evt"] == "READY",
+        "Discord RPC is unavailable"
+    );
+
+    socket.set_read_timeout(Some(Duration::from_secs(120)))?;
+    let request = serde_json::json!({
+        "cmd": "AUTHORIZE",
+        "nonce": "workshop-reviewdb",
+        "args": { "client_id": CLIENT_ID, "scopes": ["identify"] },
+    });
+    send(&mut socket, 1, &serde_json::to_vec(&request)?)?;
+    loop {
+        let reply = receive(&mut socket)?;
+        if reply["cmd"] == "AUTHORIZE" && reply["nonce"] == "workshop-reviewdb" {
+            let code = reply["data"]["code"].as_str().filter(|code| {
+                !code.is_empty()
+                    && code.len() <= 512
+                    && code
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+            });
+            anyhow::ensure!(
+                reply["evt"] != "ERROR",
+                "Discord authorization was canceled or declined"
+            );
+            return Ok(code
+                .context("Discord returned no valid authorization code")?
+                .to_owned());
+        }
+    }
+}
+
+fn exchange_reviewdb_code(code: &str, account: &str) -> Result<()> {
+    use std::{
+        io::Write,
+        process::{Command, Stdio},
+    };
+
+    // Pass the URL through stdin so the OAuth code stays out of process arguments.
+    let mut child = Command::new("curl")
+        .args([
+            "-q",
+            "--config",
+            "-",
+            "--silent",
+            "--proto",
+            "=https",
+            "--max-time",
+            "20",
+            "--max-filesize",
+            "65536",
+            "--write-out",
+            "\n%{http_code}",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("Could not start the ReviewDB exchange")?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .context("ReviewDB exchange input is unavailable")?;
+    let written = writeln!(
+        stdin,
+        "url = \"https://manti.vendicated.dev/api/reviewdb/auth?code={code}&returnType=json&clientMod=fairecord\""
+    );
+    drop(stdin);
+    let output = child
+        .wait_with_output()
+        .context("Could not reach ReviewDB")?;
+    anyhow::ensure!(
+        written.is_ok() && output.status.success(),
+        "Could not reach ReviewDB"
+    );
+    let split = output
+        .stdout
+        .iter()
+        .rposition(|&byte| byte == b'\n')
+        .context("ReviewDB returned an invalid response")?;
+    let body = &output.stdout[..split];
+    let status = &output.stdout[split + 1..];
+    let reply: serde_json::Value = serde_json::from_slice(body)
+        .map_err(|_| anyhow::anyhow!("ReviewDB returned an invalid response"))?;
+    anyhow::ensure!(
+        status.starts_with(b"2") && reply["success"] == true,
+        "ReviewDB rejected the desktop authorization code"
+    );
+    let token = reply["token"]
+        .as_str()
+        .filter(|token| !token.is_empty())
+        .context("ReviewDB did not return a session")?;
+    anyhow::ensure!(
+        crate::plugin_context::current_user()["id"] == account,
+        "The active Discord account changed"
+    );
+    let view = crate::profile_tabs::run_action(
+        "reviewdb",
+        "reviews",
+        "",
+        "set_token",
+        serde_json::json!({ "token": token }),
+    )
+    .map_err(|_| anyhow::anyhow!("Could not verify the ReviewDB session"))?;
+    anyhow::ensure!(
+        !view.auth_required && view.notice.as_ref().is_some_and(|notice| !notice.error),
+        "Could not verify the ReviewDB session"
+    );
+    crate::profile_tabs::invalidate_plugin("reviewdb");
+    Ok(())
+}
+
+fn open_reviewdb_consent(app: *mut c_void) {
+    let mut login = REVIEWDB.lock().unwrap_or_else(|e| e.into_inner());
+    if login.pending {
+        return;
+    }
+    login.pending = true;
+    login.notice = None;
+    drop(login);
+
+    crate::commands_desktop::spawn_background_and_notify(app, widgets::notify_settings, || {
+        let result = (|| -> Result<()> {
+            let current = crate::plugin_context::current_user();
+            let account = current["id"]
+                .as_str()
+                .filter(|id| !id.is_empty())
+                .context("Workshop could not identify your Discord account")?;
+            let code = authorize_reviewdb()?;
+            exchange_reviewdb_code(&code, account)
+        })();
+        let mut login = REVIEWDB.lock().unwrap_or_else(|e| e.into_inner());
+        login.pending = false;
+        login.notice = Some(crate::profile_tabs::TabNotice {
+            text: match &result {
+                Ok(()) => "Signed in to ReviewDB.".into(),
+                Err(error) => format!("Could not sign in to ReviewDB. {error}."),
+            },
+            error: result.is_err(),
+        });
+    });
+}
+
+fn close_reviewdb_login() {
+    let mut login = REVIEWDB.lock().unwrap_or_else(|e| e.into_inner());
+    login.open = false;
+    login.token.clear();
+    widgets::clear_text_input(widgets::REVIEWDB_SETTINGS_SLOT);
+}
+
+fn connect_reviewdb(app: *mut c_void) {
+    let token = {
+        let mut login = REVIEWDB.lock().unwrap_or_else(|e| e.into_inner());
+        if !login.open || login.pending {
+            return;
+        }
+        login.pending = true;
+        login.notice = None;
+        std::mem::take(&mut login.token)
+    };
+    widgets::clear_text_input(widgets::REVIEWDB_SETTINGS_SLOT);
+    crate::commands_desktop::spawn_background_and_notify(
+        app,
+        widgets::notify_settings,
+        move || {
+            let result = crate::profile_tabs::run_action(
+                "reviewdb",
+                "reviews",
+                "",
+                "set_token",
+                serde_json::json!({ "token": token }),
+            );
+            let mut login = REVIEWDB.lock().unwrap_or_else(|e| e.into_inner());
+            login.pending = false;
+            login.notice = match result {
+                Ok(view) => {
+                    if !view.auth_required
+                        && view.notice.as_ref().is_some_and(|notice| !notice.error)
+                    {
+                        login.open = false;
+                        crate::profile_tabs::invalidate_plugin("reviewdb");
+                    }
+                    view.notice
+                }
+                Err(_) => Some(crate::profile_tabs::TabNotice {
+                    text: "Could not connect to ReviewDB. Try again.".into(),
+                    error: true,
+                }),
+            };
+        },
+    );
+}
+
+fn render_reviewdb_login(
+    mut card: widgets::Div,
+    window: *mut c_void,
+    cx: *mut c_void,
+) -> widgets::Div {
+    let mut login = REVIEWDB.lock().unwrap_or_else(|e| e.into_inner());
+    if login.open {
+        card = widgets::push(
+            card,
+            widgets::text(
+                "Connect ReviewDB",
+                "Enter a ReviewDB-issued token for the Discord account you're using.",
+            ),
+        );
+    } else {
+        let row = widgets::push(
+            widgets::row_between(8.0),
+            widgets::text("ReviewDB account", "Connect to post and vote on reviews."),
+        );
+        let row = widgets::push_button(
+            row,
+            "workshop-reviewdb-login",
+            "Log in with Discord",
+            BtnVariant::Primary,
+            BtnSize::Small,
+            REVIEWDB_LOGIN,
+        );
+        card = widgets::push(
+            card,
+            widgets::push_button(
+                row,
+                "workshop-reviewdb-use-token",
+                "Use a token",
+                BtnVariant::Secondary,
+                BtnSize::Small,
+                REVIEWDB_USE_TOKEN,
+            ),
+        );
+    }
+    if login.pending {
+        let message = if login.open {
+            "Checking your ReviewDB token…"
+        } else {
+            "Waiting for Discord authorization…"
+        };
+        return widgets::push(card, widgets::text("", message));
+    }
+    if let Some(notice) = &login.notice {
+        card = widgets::push(card, widgets::text("", &notice.text));
+    }
+    if login.open {
+        let (field, input) = widgets::text_input_slot(
+            widgets::REVIEWDB_SETTINGS_SLOT,
+            "workshop-reviewdb-token",
+            "ReviewDB-issued token",
+            window,
+            cx,
+        );
+        login.token = input;
+        card = widgets::push(card, field);
+        let controls = widgets::push_button(
+            widgets::row_auto(8.0),
+            "workshop-reviewdb-connect",
+            "Connect",
+            BtnVariant::Primary,
+            BtnSize::Small,
+            REVIEWDB_CONNECT,
+        );
+        let controls = widgets::push_button(
+            controls,
+            "workshop-reviewdb-cancel",
+            "Cancel",
+            BtnVariant::Secondary,
+            BtnSize::Small,
+            REVIEWDB_CANCEL,
+        );
+        card = widgets::push(card, controls);
+    }
+    card
+}
+
 pub(crate) fn on_select(group: u64, value: &str) {
     if group == 1 {
         let next = match value {
@@ -44,8 +398,21 @@ pub(crate) fn on_select(group: u64, value: &str) {
     }
 }
 
-pub(crate) fn on_button(action: u64) {
+pub(crate) fn on_button(action: u64, app: *mut c_void) {
+    if matches!(action, 20 | 1000..=2999) {
+        close_reviewdb_login();
+    }
     match action {
+        REVIEWDB_LOGIN => open_reviewdb_consent(app),
+        REVIEWDB_USE_TOKEN => {
+            let mut login = REVIEWDB.lock().unwrap_or_else(|e| e.into_inner());
+            if !login.pending {
+                login.open = true;
+                login.notice = None;
+            }
+        }
+        REVIEWDB_CONNECT => connect_reviewdb(app),
+        REVIEWDB_CANCEL => close_reviewdb_login(),
         1 => {
             let _ = config::set_all_plugins(false);
         }
@@ -666,7 +1033,7 @@ fn render(page: u8, out: *mut Any, window: *mut c_void, cx: *mut c_void) {
         if let Some((plugin_idx, tab)) = selected
             && let Some(plugin) = crate::plugins::list().get(plugin_idx)
         {
-            root = render_plugin_detail(root, &config, plugin_idx, plugin, tab);
+            root = render_plugin_detail(root, &config, plugin_idx, plugin, tab, window, cx);
         } else {
             root = render_plugin_grid(root, &config, filter, window, cx);
         }
@@ -884,6 +1251,8 @@ fn render_plugin_detail(
     index: usize,
     plugin: &crate::plugins::Plugin,
     tab: DetailTab,
+    window: *mut c_void,
+    cx: *mut c_void,
 ) -> widgets::Div {
     let active_ver = plugin.active_version();
     let on = config
@@ -943,6 +1312,13 @@ fn render_plugin_detail(
     root = widgets::push(root, nav);
 
     if tab == DetailTab::Settings {
+        if plugin.id == "reviewdb" {
+            root = widgets::push(root, render_reviewdb_login(widgets::panel(), window, cx));
+            let login = REVIEWDB.lock().unwrap_or_else(|e| e.into_inner());
+            if login.open || login.pending {
+                return root;
+            }
+        }
         let mut card = widgets::panel();
         card = widgets::push(
             card,

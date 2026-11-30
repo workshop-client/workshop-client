@@ -5,6 +5,6 @@ mod desktop;
 #[cfg(target_os = "android")]
 pub mod mobile;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-mod widgets;
+pub(crate) mod widgets;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use desktop::install;

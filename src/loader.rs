@@ -63,6 +63,7 @@ mod platform {
 
     fn start_runtime() {
         crate::settings::mobile::start();
+        crate::profile_mobile::start();
         for _ in 0..50 {
             if crate::bridge::attach() {
                 break;
@@ -206,6 +207,14 @@ mod platform {
                 Err(error) => write_log(
                     log.as_deref(),
                     &format!("slash command hooks unavailable: {error:#}"),
+                ),
+            }
+            #[cfg(target_arch = "x86_64")]
+            match crate::profile_desktop::install() {
+                Ok(()) => write_log(log.as_deref(), "profile tab hooks installed"),
+                Err(error) => write_log(
+                    log.as_deref(),
+                    &format!("profile tab hooks unavailable: {error:#}"),
                 ),
             }
             match crate::plugin_images::install() {

@@ -58,6 +58,10 @@ static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
             include_str!("../plugins/petpet/manifest.json"),
             include_bytes!(concat!(env!("OUT_DIR"), "/petpet.wasm")),
         ),
+        bundled(
+            include_str!("../plugins/reviewdb/manifest.json"),
+            include_bytes!(concat!(env!("OUT_DIR"), "/reviewdb.wasm")),
+        ),
     ];
     if let Some(path) = std::env::var_os("WORKSHOP_PLUGIN") {
         let path = std::path::PathBuf::from(path);

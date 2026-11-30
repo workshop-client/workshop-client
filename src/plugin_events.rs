@@ -130,10 +130,13 @@ pub fn dispatch(plugin: &crate::plugins::Plugin, event: Value) -> Result<Value> 
     }
     let event_type = event["type"].as_str().unwrap_or("");
     vm.store.data_mut().background = event_type == "tick";
-    vm.store.data_mut().sync_http = event_type == "command";
+    vm.store.data_mut().sync_http = matches!(
+        event_type,
+        "command" | "profile_tab_render" | "profile_tab_action"
+    );
     vm.store.set_fuel(match event_type {
         "tick" | "initialize" => 5_000_000_000,
-        "command" => 10_000_000_000,
+        "command" | "profile_tab_render" | "profile_tab_action" => 10_000_000_000,
         _ => 200_000_000,
     })?;
     let buffer = vm.buffer;
@@ -268,8 +271,22 @@ fn service(state: &State, request: Value) -> Result<Value> {
                 }
                 std::fs::create_dir_all(path.parent().unwrap())?;
                 let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-                std::fs::write(&tmp, bytes)?;
-                std::fs::rename(tmp, path)?;
+                use std::{io::Write, os::unix::fs::OpenOptionsExt};
+                let mut file = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(&tmp)?;
+                let write_result = file.write_all(&bytes);
+                drop(file);
+                if let Err(error) = write_result {
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err(error.into());
+                }
+                if let Err(error) = std::fs::rename(&tmp, path) {
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err(error.into());
+                }
                 Ok(json!(true))
             }
         }
@@ -309,6 +326,51 @@ fn service(state: &State, request: Value) -> Result<Value> {
                 bail!("plugin lacks permission for HTTP host");
             }
             crate::plugin_network::get_bytes(url)
+        }
+        "http_request" => {
+            if !state.sync_http && !state.background {
+                bail!("HTTP requests require a background worker");
+            }
+            let method = request["method"].as_str().unwrap_or("GET");
+            let url = request["url"].as_str().context("URL")?;
+            let authority = url
+                .strip_prefix("https://")
+                .context("HTTPS required")?
+                .split(['/', '?', '#'])
+                .next()
+                .unwrap_or("");
+            let host = authority.split(':').next().unwrap_or("");
+            let allowed = state
+                .hosts
+                .iter()
+                .any(|h| h == host || (h == "*" && is_public_https_host(host)));
+            if !allowed {
+                bail!("plugin lacks permission for HTTP host");
+            }
+            let mut headers = Vec::new();
+            if let Some(obj) = request["headers"].as_object() {
+                for (k, v) in obj.iter().take(16) {
+                    if let Some(val) = v.as_str() {
+                        headers.push((k.clone(), val.to_owned()));
+                    }
+                }
+            }
+            let body_owned;
+            let body_str = if let Some(s) = request["body"].as_str() {
+                Some(s)
+            } else if request["body"].is_object() || request["body"].is_array() {
+                body_owned = serde_json::to_string(&request["body"])?;
+                if !headers
+                    .iter()
+                    .any(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+                {
+                    headers.push(("Content-Type".into(), "application/json".into()));
+                }
+                Some(body_owned.as_str())
+            } else {
+                None
+            };
+            crate::plugin_network::request(method, url, &headers, body_str)
         }
         _ => bail!("unknown host operation"),
     }
@@ -422,6 +484,7 @@ pub fn reload(plugin_id: &str) {
         .unwrap_or_else(|e| e.into_inner())
         .remove(plugin_id);
     crate::commands::invalidate_plugin(plugin_id);
+    crate::profile_tabs::invalidate_plugin(plugin_id);
 }
 pub fn supports(plugin: &crate::plugins::Plugin) -> bool {
     vm(plugin).is_ok()
@@ -433,6 +496,7 @@ pub fn start() {
     // Initialize metadata before background HTTP work can make a plugin busy.
     let _ = schemas();
     let _ = crate::commands::registered();
+    let _ = crate::profile_tabs::registered();
     for plugin in crate::plugins::list() {
         let _ = dispatch(plugin, json!({"type":"initialize"}));
     }

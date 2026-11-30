@@ -8,6 +8,7 @@ const BUNDLED: &[(&str, &str)] = &[
     ("clear-urls", "workshop_clear_urls"),
     ("global-badges", "workshop_global_badges"),
     ("petpet", "workshop_petpet"),
+    ("reviewdb", "workshop_reviewdb"),
 ];
 
 fn main() {

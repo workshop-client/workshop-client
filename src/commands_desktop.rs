@@ -660,3 +660,182 @@ unsafe extern "C" fn stage_callback(
         );
     });
 }
+
+struct NotifyState {
+    done: bool,
+    waker: Option<PhoenixRawWaker>,
+}
+
+struct PendingNotifyFuture {
+    state: Arc<Mutex<NotifyState>>,
+    weak_app_cell: *mut u8,
+    notify: fn(*mut c_void),
+}
+
+static NOTIFY_FUTURE_VTABLE: FutureVtable = FutureVtable {
+    drop_in_place: notify_future_drop,
+    // size == 0 tells Phoenix's Box<dyn Future> drop wrapper NOT to call Phoenix's
+    // deallocator; notify_future_drop frees the allocation via our own Box::from_raw.
+    size: 0,
+    align: 1,
+    poll: notify_future_poll,
+};
+
+unsafe extern "C" fn notify_future_drop(data: *mut c_void) {
+    if data.is_null() {
+        return;
+    }
+    let _ = std::panic::catch_unwind(|| unsafe {
+        let boxed = Box::from_raw(data.cast::<PendingNotifyFuture>());
+        let waker = boxed
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .waker
+            .take();
+        if let Some(waker) = waker {
+            ((*waker.vtable).drop)(waker.data);
+        }
+        if !boxed.weak_app_cell.is_null() && boxed.weak_app_cell as usize != usize::MAX {
+            let weak_count = boxed.weak_app_cell.add(8).cast::<usize>();
+            if *weak_count > 1 {
+                *weak_count -= 1;
+            }
+        }
+    });
+}
+
+unsafe extern "C" fn notify_future_poll(data: *mut c_void, cx: *mut c_void) -> PollResult {
+    let result = std::panic::catch_unwind(|| unsafe {
+        let fut = &mut *data.cast::<PendingNotifyFuture>();
+        let done = {
+            let mut guard = fut.state.lock().unwrap_or_else(|e| e.into_inner());
+            if !guard.done {
+                if let Some(old) = guard.waker.take() {
+                    ((*old.vtable).drop)(old.data);
+                }
+                if !cx.is_null() {
+                    let waker_ref = *(cx as *const *const PhoenixRawWaker);
+                    if !waker_ref.is_null() {
+                        let cloned = ((*(*waker_ref).vtable).clone)((*waker_ref).data);
+                        guard.waker = Some(cloned);
+                    }
+                }
+                return PollResult { tag: 1, payload: 0 };
+            }
+            true
+        };
+        if done && let Some(syms) = SYMBOLS.get() {
+            let weak_upgrade: WeakAppUpgrade =
+                std::mem::transmute(syms.base + WEAK_APP_UPGRADE_OFF);
+            let rc_ptr = weak_upgrade(&fut.weak_app_cell);
+            if !rc_ptr.is_null() {
+                let borrow_mut: AppCellBorrowMut =
+                    std::mem::transmute(syms.base + APP_CELL_BORROW_MUT_OFF);
+                let guard_drop: AppGuardDrop = std::mem::transmute(syms.base + APP_GUARD_DROP_OFF);
+                let loc = (syms.base + STATIC_LOCATION_OFF) as *const c_void;
+                let mut guard = AppGuard {
+                    app: std::ptr::null_mut(),
+                    refcell: std::ptr::null_mut(),
+                };
+                borrow_mut(&mut guard, rc_ptr.add(0x10).cast(), loc);
+                if !guard.app.is_null() {
+                    (fut.notify)(guard.app);
+                }
+                guard_drop(&mut guard);
+                let strong = rc_ptr.cast::<usize>();
+                *strong -= 1;
+                if *strong == 0 {
+                    let drop_slow: RcAppDropSlow =
+                        std::mem::transmute(syms.base + RC_APP_DROP_SLOW_OFF);
+                    drop_slow(rc_ptr);
+                }
+            }
+        }
+        PollResult { tag: 0, payload: 0 }
+    });
+    result.unwrap_or(PollResult { tag: 0, payload: 0 })
+}
+
+/// Runs `work` on a background thread and wakes GPUI's main thread to notify `ShellProfileModal`.
+pub fn spawn_background_and_notify_profile(app: *mut c_void, work: impl FnOnce() + Send + 'static) {
+    spawn_background_and_notify(app, crate::settings::widgets::notify_profile, work);
+}
+
+pub(crate) fn spawn_background_and_notify(
+    app: *mut c_void,
+    notify: fn(*mut c_void),
+    work: impl FnOnce() + Send + 'static,
+) {
+    let Some(syms) = SYMBOLS.get() else {
+        let _ = std::thread::Builder::new()
+            .name("workshop-profile".into())
+            .spawn(work);
+        return;
+    };
+    if app.is_null() {
+        let _ = std::thread::Builder::new()
+            .name("workshop-profile".into())
+            .spawn(work);
+        return;
+    }
+    let weak_app_cell =
+        unsafe { *((app as *const u8).add(APP_WEAK_CELL_OFFSET) as *const *mut u8) };
+    if weak_app_cell.is_null() || weak_app_cell as usize == usize::MAX {
+        let _ = std::thread::Builder::new()
+            .name("workshop-profile".into())
+            .spawn(work);
+        return;
+    }
+    unsafe {
+        let weak_count = weak_app_cell.add(8).cast::<usize>();
+        *weak_count = (*weak_count).saturating_add(1);
+    }
+
+    let state = Arc::new(Mutex::new(NotifyState {
+        done: false,
+        waker: None,
+    }));
+    let future = Box::into_raw(Box::new(PendingNotifyFuture {
+        state: Arc::clone(&state),
+        weak_app_cell,
+        notify,
+    }));
+
+    let foreground_spawn: ForegroundSpawn =
+        unsafe { std::mem::transmute(syms.base + FOREGROUND_SPAWN_OFF) };
+    let task_detach: TaskDetach = unsafe { std::mem::transmute(syms.base + TASK_DETACH_OFF) };
+    let loc = (syms.base + STATIC_LOCATION_OFF) as *const c_void;
+    let executor = unsafe {
+        (app as *const u8)
+            .add(APP_FG_EXECUTOR_OFFSET)
+            .cast::<c_void>()
+    };
+    let mut task = [0u8; 16];
+    unsafe {
+        foreground_spawn(
+            &mut task,
+            executor,
+            future.cast(),
+            &NOTIFY_FUTURE_VTABLE,
+            loc,
+        );
+        task_detach(&mut task, app, loc);
+    }
+
+    let _ = std::thread::Builder::new()
+        .name("workshop-profile".into())
+        .spawn(move || {
+            work();
+            let waker = {
+                let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                guard.done = true;
+                guard.waker.take()
+            };
+            if let Some(waker) = waker {
+                unsafe {
+                    ((*waker.vtable).wake)(waker.data);
+                }
+            }
+        });
+}

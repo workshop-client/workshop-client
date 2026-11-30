@@ -312,17 +312,14 @@ fn rewrite_image_uris(ops: &mut [Op]) -> bool {
 
 pub fn rewrite_ops(batch: &[u8]) -> Action {
     let has_badge = memmem::find(batch, b"workshop_global_").is_some();
-    let relevant = has_badge
-        || settings().screen.is_some()
-        || memmem::find(batch, LOGOUT_ROW.as_bytes()).is_some()
-        || memmem::find(batch, ViewKind::Navigator.as_str().as_bytes()).is_some();
-    if !relevant {
-        return Action::Pass;
-    }
     let Ok(mut ops) = decode(batch) else {
         return Action::Pass;
     };
-    let mut changed = false;
+    let profile = crate::profile_mobile::rewrite(&ops);
+    let mut changed = profile.is_some();
+    if let Some(profile) = profile {
+        ops = profile;
+    }
     if has_badge {
         changed |= rewrite_image_uris(&mut ops);
     }

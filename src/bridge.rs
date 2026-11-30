@@ -223,6 +223,16 @@ pub fn http_get(url: &str) -> anyhow::Result<(u16, String)> {
 
 /// Performs a binary HTTPS GET via Android's `java.net.HttpURLConnection`.
 pub fn http_get_bytes(url: &str) -> anyhow::Result<(u16, Vec<u8>)> {
+    http_request("GET", url, &[], None)
+}
+
+/// Performs an HTTPS request (`GET`/`POST`/`PUT`/`PATCH`/`DELETE`) via `HttpURLConnection`.
+pub fn http_request(
+    method: &str,
+    url: &str,
+    headers: &[(String, String)],
+    req_body: Option<&[u8]>,
+) -> anyhow::Result<(u16, Vec<u8>)> {
     const MAX_BYTES: usize = 8 * 1024 * 1024;
     const CHUNK: jsize = 64 * 1024;
     if !url.starts_with("https://") {
@@ -230,8 +240,9 @@ pub fn http_get_bytes(url: &str) -> anyhow::Result<(u16, Vec<u8>)> {
     }
     let env = current_env().ok_or_else(|| anyhow::anyhow!("JVM unavailable"))?;
     let c_url = std::ffi::CString::new(url)?;
+    let c_method = std::ffi::CString::new(method)?;
     unsafe {
-        if jni!(env, PushLocalFrame, 32) != JNI_OK {
+        if jni!(env, PushLocalFrame, 48) != JNI_OK {
             clear_exception(env);
             anyhow::bail!("JNI local frame failed");
         }
@@ -270,6 +281,25 @@ pub fn http_get_bytes(url: &str) -> anyhow::Result<(u16, Vec<u8>)> {
             let conn = jni!(env, CallObjectMethodA, url_obj, open_conn, ptr::null());
             if clear_exception(env) || conn.is_null() {
                 anyhow::bail!("openConnection failed");
+            }
+
+            let set_method = jni!(
+                env,
+                GetMethodID,
+                http_cls,
+                c"setRequestMethod".as_ptr(),
+                c"(Ljava/lang/String;)V".as_ptr()
+            );
+            let jmethod = jni!(env, NewStringUTF, c_method.as_ptr());
+            jni!(
+                env,
+                CallVoidMethodA,
+                conn,
+                set_method,
+                [jvalue { l: jmethod }].as_ptr()
+            );
+            if clear_exception(env) {
+                anyhow::bail!("setRequestMethod failed");
             }
 
             let set_connect = jni!(
@@ -316,6 +346,82 @@ pub fn http_get_bytes(url: &str) -> anyhow::Result<(u16, Vec<u8>)> {
                 set_prop,
                 [jvalue { l: ua_k }, jvalue { l: ua_v }].as_ptr()
             );
+            for (k, v) in headers {
+                if let (Ok(ck), Ok(cv)) = (
+                    std::ffi::CString::new(k.as_str()),
+                    std::ffi::CString::new(v.as_str()),
+                ) {
+                    let jk = jni!(env, NewStringUTF, ck.as_ptr());
+                    let jv = jni!(env, NewStringUTF, cv.as_ptr());
+                    jni!(
+                        env,
+                        CallVoidMethodA,
+                        conn,
+                        set_prop,
+                        [jvalue { l: jk }, jvalue { l: jv }].as_ptr()
+                    );
+                    clear_exception(env);
+                    jni!(env, DeleteLocalRef, jk);
+                    jni!(env, DeleteLocalRef, jv);
+                }
+            }
+
+            if let Some(payload) = req_body {
+                let set_out = jni!(
+                    env,
+                    GetMethodID,
+                    http_cls,
+                    c"setDoOutput".as_ptr(),
+                    c"(Z)V".as_ptr()
+                );
+                jni!(
+                    env,
+                    CallVoidMethodA,
+                    conn,
+                    set_out,
+                    [jvalue { z: JNI_TRUE }].as_ptr()
+                );
+                let get_out = jni!(
+                    env,
+                    GetMethodID,
+                    http_cls,
+                    c"getOutputStream".as_ptr(),
+                    c"()Ljava/io/OutputStream;".as_ptr()
+                );
+                let out_stream = jni!(env, CallObjectMethodA, conn, get_out, ptr::null());
+                if clear_exception(env) || out_stream.is_null() {
+                    anyhow::bail!("getOutputStream failed");
+                }
+                let out_cls = jni!(env, GetObjectClass, out_stream);
+                let write_m = jni!(
+                    env,
+                    GetMethodID,
+                    out_cls,
+                    c"write".as_ptr(),
+                    c"([B)V".as_ptr()
+                );
+                let close_m = jni!(
+                    env,
+                    GetMethodID,
+                    out_cls,
+                    c"close".as_ptr(),
+                    c"()V".as_ptr()
+                );
+                if let Some((jbytes, _)) = new_bytes(env, payload) {
+                    jni!(
+                        env,
+                        CallVoidMethodA,
+                        out_stream,
+                        write_m,
+                        [jvalue { l: jbytes }].as_ptr()
+                    );
+                    jni!(env, DeleteLocalRef, jbytes);
+                }
+                jni!(env, CallVoidMethodA, out_stream, close_m, ptr::null());
+                if clear_exception(env) {
+                    anyhow::bail!("request body write failed");
+                }
+            }
 
             let get_code = jni!(
                 env,
@@ -391,8 +497,9 @@ pub fn http_get_bytes(url: &str) -> anyhow::Result<(u16, Vec<u8>)> {
             if body.len() > MAX_BYTES {
                 anyhow::bail!("HTTP response too large");
             }
+            let log_url = url.split_once('?').map_or(url, |(base, _)| base);
             crate::loader::log_info(&format!(
-                "http_get: status={code} bytes={} url={url}",
+                "http_request: {method} status={code} bytes={} url={log_url}",
                 body.len()
             ));
             Ok((code as u16, body))
@@ -586,6 +693,28 @@ pub fn resolve_picked_file(handle: &str) -> Option<std::path::PathBuf> {
 
 /// Sends an encoded UI-op batch to Phoenix's Java `GuestHost.invoke([B)[B`.
 pub fn apply_ops(batch: &[u8]) -> bool {
+    let mut frame = Vec::with_capacity(4 + batch.len());
+    frame.extend_from_slice(&[0; 4]);
+    frame.extend_from_slice(batch);
+    invoke_host(&frame)
+}
+
+pub fn open_discord_link(url: &str) -> bool {
+    use phoenix_wire::{HostCall, Key, Value};
+
+    // Linking.openURL and its url field in the supported Android APK.
+    invoke_host(
+        &HostCall {
+            module: 37,
+            method: 150,
+            args: Value::Obj(vec![(Key::new(422), Value::Str(url.to_owned()))]),
+            body: Vec::new(),
+        }
+        .encode(),
+    )
+}
+
+fn invoke_host(frame: &[u8]) -> bool {
     let guest_host = GUEST_HOST.load(Ordering::Acquire);
     let method = INVOKE_METHOD.load(Ordering::Acquire);
     if guest_host.is_null() || method.is_null() {
@@ -594,11 +723,8 @@ pub fn apply_ops(batch: &[u8]) -> bool {
     let Some(env) = current_env() else {
         return false;
     };
-    let mut frame = Vec::with_capacity(4 + batch.len());
-    frame.extend_from_slice(&[0; 4]);
-    frame.extend_from_slice(batch);
     unsafe {
-        let Some((array, _)) = new_bytes(env, &frame) else {
+        let Some((array, _)) = new_bytes(env, frame) else {
             return false;
         };
         let result = jni!(
@@ -613,7 +739,7 @@ pub fn apply_ops(batch: &[u8]) -> bool {
         }
         jni!(env, DeleteLocalRef, array);
         if clear_exception(env) {
-            crate::loader::log_error("bridge: GuestHost.invoke threw on Workshop UI ops");
+            crate::loader::log_error("bridge: GuestHost.invoke threw on a Workshop host call");
             return false;
         }
     }
@@ -943,6 +1069,12 @@ unsafe extern "system" fn native_dispatch(
             Action::Pass => current,
             Action::Replace(rest) => Some(rest),
         };
+        current =
+            match crate::profile_mobile::filter_dispatch(current.as_deref().unwrap_or(&payload)) {
+                Action::Drop => return JNI_TRUE,
+                Action::Pass => current,
+                Action::Replace(rest) => Some(rest),
+            };
         let next = match crate::settings::mobile::filter_dispatch(
             current.as_deref().unwrap_or(&payload),
         ) {

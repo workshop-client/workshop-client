@@ -53,6 +53,33 @@ pub fn get_bytes(url: &str) -> Result<Value> {
     }))
 }
 
+/// Synchronous capability-scoped HTTPS request (`GET`/`POST`/`PUT`/`PATCH`/`DELETE`)
+/// for background plugin workers (profile tabs, commands, auth exchange).
+pub fn request(
+    method: &str,
+    url: &str,
+    headers: &[(String, String)],
+    body: Option<&str>,
+) -> Result<Value> {
+    if !matches!(method, "GET" | "POST" | "PUT" | "PATCH" | "DELETE") {
+        bail!("unsupported HTTP method");
+    }
+    if let Some(body) = body
+        && body.len() > 64 * 1024
+    {
+        bail!("HTTP request body too large");
+    }
+    let (status, raw) = send_request(method, url, headers, body.map(str::as_bytes))?;
+    if raw.len() > 4 * 1024 * 1024 {
+        bail!("HTTP response too large");
+    }
+    let text = String::from_utf8_lossy(&raw).into_owned();
+    Ok(json!({
+        "status": status,
+        "body": text,
+    }))
+}
+
 #[cfg(target_os = "android")]
 fn fetch(url: &str) -> Result<Value> {
     match crate::bridge::http_get(url) {
@@ -70,6 +97,22 @@ fn fetch_bytes(url: &str) -> Result<(u16, Vec<u8>)> {
         Ok(res) => Ok(res),
         Err(error) => {
             crate::loader::log_error(&format!("http_get_bytes failed for {url}: {error:#}"));
+            Err(error)
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+fn send_request(
+    method: &str,
+    url: &str,
+    headers: &[(String, String)],
+    body: Option<&[u8]>,
+) -> Result<(u16, Vec<u8>)> {
+    match crate::bridge::http_request(method, url, headers, body) {
+        Ok(res) => Ok(res),
+        Err(error) => {
+            crate::loader::log_error(&format!("http_request {method} {url} failed: {error:#}"));
             Err(error)
         }
     }
@@ -116,6 +159,109 @@ fn fetch_bytes(url: &str) -> Result<(u16, Vec<u8>)> {
     let mut body = output.stdout;
     body.truncate(split);
     Ok((status, body))
+}
+
+#[cfg(not(target_os = "android"))]
+fn send_request(
+    method: &str,
+    url: &str,
+    headers: &[(String, String)],
+    body: Option<&[u8]>,
+) -> Result<(u16, Vec<u8>)> {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    // Pass sensitive headers (like Authorization) via a temporary curl config
+    // file (0600) or stdin, never on the command line where `ps` could read them.
+    let mut cmd = std::process::Command::new("curl");
+    cmd.args([
+        "--silent",
+        "--show-error",
+        "--location",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "--max-time",
+        "20",
+        "--max-filesize",
+        "4194304",
+        "--request",
+        method,
+        "--write-out",
+        "\n%{http_code}",
+    ]);
+
+    let mut tmp_cfg: Option<std::path::PathBuf> = None;
+    if !headers.is_empty() {
+        let mut cfg = String::new();
+        for (k, v) in headers {
+            if k.contains(['\r', '\n', '"']) || v.contains(['\r', '\n', '"']) {
+                continue;
+            }
+            cfg.push_str("header = \"");
+            cfg.push_str(k);
+            cfg.push_str(": ");
+            cfg.push_str(v);
+            cfg.push_str("\"\n");
+        }
+        let dir = crate::settings::config::data_dir().join("cache");
+        let _ = std::fs::create_dir_all(&dir);
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let path = dir.join(format!(
+            "req-{}-{}.cfg",
+            std::process::id(),
+            SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            let mut file = std::fs::OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&path)?;
+            file.write_all(cfg.as_bytes())?;
+        }
+        #[cfg(not(unix))]
+        std::fs::write(&path, cfg.as_bytes())?;
+        cmd.arg("--config").arg(&path);
+        tmp_cfg = Some(path);
+    }
+
+    if body.is_some() {
+        cmd.args(["--data-binary", "@-"]);
+        cmd.stdin(Stdio::piped());
+    } else {
+        cmd.stdin(Stdio::null());
+    }
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.arg("--").arg(url);
+
+    let mut child = cmd.spawn()?;
+    if let Some(payload) = body
+        && let Some(mut stdin) = child.stdin.take()
+    {
+        let _ = stdin.write_all(payload);
+    }
+    let output = child.wait_with_output()?;
+    if let Some(path) = tmp_cfg {
+        let _ = std::fs::remove_file(path);
+    }
+    if !output.status.success() || output.stdout.len() > 4 * 1024 * 1024 + 16 {
+        bail!("plugin HTTP request failed");
+    }
+    let split = output
+        .stdout
+        .iter()
+        .rposition(|&b| b == b'\n')
+        .context("HTTP status missing")?;
+    let status_str = std::str::from_utf8(&output.stdout[split + 1..])?;
+    let status = status_str.trim().parse::<u16>()?;
+    let mut out = output.stdout;
+    out.truncate(split);
+    Ok((status, out))
 }
 
 pub fn base64_encode(input: &[u8]) -> String {
