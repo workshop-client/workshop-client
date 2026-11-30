@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-11-30T00:05:32Z",
+  "generated_at": "2026-11-30T23:30:23Z",
   "plugins": [
     {
       "id": "clear-urls",
@@ -63,6 +63,25 @@
           "manifest_url": "https://raw.githubusercontent.com/workshop-client/workshop-client/builds/plugins/petpet/1.0.0/manifest.json",
           "sha256": "9c9d22542bf6c359fc9ee3422c3f8201fed7f0249a62195113b44bb764dfa993",
           "size": 320229
+        }
+      ]
+    },
+    {
+      "id": "reviewdb",
+      "name": "ReviewDB",
+      "description": "Adds a ReviewDB tab to user profiles to read, write, vote on, and manage user reviews.",
+      "latest": "1.0.0",
+      "network_hosts": [
+        "manti.vendicated.dev"
+      ],
+      "image_hosts": [],
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "https://raw.githubusercontent.com/workshop-client/workshop-client/builds/plugins/reviewdb/1.0.0/plugin.wasm",
+          "manifest_url": "https://raw.githubusercontent.com/workshop-client/workshop-client/builds/plugins/reviewdb/1.0.0/manifest.json",
+          "sha256": "d21829bdbc9f33b09f201336b7b3c887ca9612ef23cc551bbcc78a2b20587c82",
+          "size": 186460
         }
       ]
     }
