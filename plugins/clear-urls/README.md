@@ -1,5 +1,7 @@
 # Clear URLs
 
+> **Work in progress.** URL rules and plugin behavior may change as Workshop Client develops.
+
 A sandboxed WebAssembly plugin for Workshop Client that strips tracking parameters from URLs in both outgoing and incoming messages while preserving host-scoped rules, fragments, and non-tracking query parameters.
 
 ## Building

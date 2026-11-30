@@ -39,6 +39,12 @@ fn main() -> anyhow::Result<()> {
         ]
     );
     println!("GPUI {:x?}", desktop::gpui_layouts(image, &gpui));
+    if let Ok(layouts) = desktop::gpui_layouts(image, &gpui) {
+        println!(
+            "MODAL {:x?}",
+            desktop::modal(image, gpui.div_into_any, &layouts.div).map(|m| m.dismiss)
+        );
+    }
     println!(
         "SECTION {:x?}",
         desktop::settings_section(image).map(|s| (s.func, s.page_offset))

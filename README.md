@@ -12,6 +12,9 @@ Workshop launches Discord Phoenix through a native Linux loader (`libworkshop_cl
 - **[Clear URLs](plugins/clear-urls/README.md)** — Strips tracking parameters from outgoing and incoming message URLs.
 - **[Global Badges](plugins/global-badges/README.md)** — Displays community badges from Equibadges on user profiles.
 
+- **[PetPet](plugins/petpet/README.md)** — Generates a petting GIF with the `/petpet` command.
+- **[ReviewDB](plugins/reviewdb/README.md)** — Adds an experimental Reviews tab to profiles.
+
 Each plugin can be toggled and configured from **Workshop Settings → Plugins List**. Installing third-party plugins from the UI is not implemented yet.
 
 ## Getting Started
