@@ -1,0 +1,22 @@
+scripts/build-android.sh
+  s_d193c2066420ec::t_32579fcbc17de7 6,10,40-91
+  s_d193c2066420ec::t_c72d5bd92307be 92
+README.md
+  s_d193c2066420ec::t_32579fcbc17de7 73-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0c167a6f87a8605d526b4e1358bc2d8fdfa82ae5",
+  "prompts": {},
+  "sessions": {
+    "s_d193c2066420ec": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22dbc-e9cb-7d33-b904-69434aacfd9b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Wolfkid200444 <32025746+Wolfkid200444@users.noreply.github.com>"
+    }
+  }
+}
