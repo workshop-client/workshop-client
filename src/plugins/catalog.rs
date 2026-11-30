@@ -11,10 +11,10 @@ pub struct Plugin {
 }
 impl Plugin {
     pub fn active_version(&self) -> String {
-        crate::plugin_registry::active_version(&self.id, &self.version)
+        crate::plugins::registry::active_version(&self.id, &self.version)
     }
     pub fn active_bytes(&self) -> Vec<u8> {
-        crate::plugin_registry::active_bytes(&self.id, &self.version, &self.bytes)
+        crate::plugins::registry::active_bytes(&self.id, &self.version, &self.bytes)
     }
 }
 fn bundled(manifest: &str, bytes: &[u8]) -> Plugin {
@@ -47,19 +47,19 @@ fn bundled(manifest: &str, bytes: &[u8]) -> Plugin {
 static PLUGINS: LazyLock<Vec<Plugin>> = LazyLock::new(|| {
     let mut plugins = vec![
         bundled(
-            include_str!("../plugins/clear-urls/manifest.json"),
+            include_str!("../../plugins/clear-urls/manifest.json"),
             include_bytes!(concat!(env!("OUT_DIR"), "/clear-urls.wasm")),
         ),
         bundled(
-            include_str!("../plugins/global-badges/manifest.json"),
+            include_str!("../../plugins/global-badges/manifest.json"),
             include_bytes!(concat!(env!("OUT_DIR"), "/global-badges.wasm")),
         ),
         bundled(
-            include_str!("../plugins/petpet/manifest.json"),
+            include_str!("../../plugins/petpet/manifest.json"),
             include_bytes!(concat!(env!("OUT_DIR"), "/petpet.wasm")),
         ),
         bundled(
-            include_str!("../plugins/reviewdb/manifest.json"),
+            include_str!("../../plugins/reviewdb/manifest.json"),
             include_bytes!(concat!(env!("OUT_DIR"), "/reviewdb.wasm")),
         ),
     ];
@@ -118,7 +118,7 @@ pub(crate) fn transform_with_config(
 ) -> String {
     let mut result = text.to_owned();
     for plugin in list().iter().filter(|plugin| enabled(plugin, config)) {
-        if crate::plugin_events::supports(plugin) {
+        if crate::plugins::events::supports(plugin) {
             continue;
         }
         let bytes = plugin.active_bytes();

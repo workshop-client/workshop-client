@@ -63,21 +63,21 @@ mod platform {
 
     fn start_runtime() {
         crate::settings::mobile::start();
-        crate::profile_mobile::start();
+        crate::profiles::android::start();
         for _ in 0..50 {
-            if crate::bridge::attach() {
+            if crate::phoenix::bridge::attach() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
 
-        match crate::messages::install() {
+        match crate::phoenix::messages::install() {
             Ok(()) => log_info("gateway message hooks installed (MESSAGE_CREATE, MESSAGE_UPDATE)"),
             Err(error) => log_error(&format!("gateway message hooks unavailable: {error:#}")),
         }
 
         let config = crate::settings::config::get();
-        let plugins = crate::plugins::list();
+        let plugins = crate::plugins::catalog::list();
         log_info(&format!(
             "WASM runtime starting with {} bundled plugin(s), plugins_enabled={}",
             plugins.len(),
@@ -88,13 +88,13 @@ mod platform {
             return;
         }
 
-        crate::plugin_events::start();
+        crate::plugins::events::start();
 
         for plugin in plugins
             .iter()
-            .filter(|plugin| crate::plugins::enabled(plugin, &config))
+            .filter(|plugin| crate::plugins::catalog::enabled(plugin, &config))
         {
-            if crate::plugin_events::supports(plugin) {
+            if crate::plugins::events::supports(plugin) {
                 log_info(&format!(
                     "event plugin ready: {} ({})",
                     plugin.name, plugin.id
@@ -172,7 +172,7 @@ mod platform {
             if env::var_os("WORKSHOP_ACCESS_OVERRIDE").as_deref() != Some(OsStr::new("0"))
                 && crate::settings::config::get().access_override
             {
-                match crate::access::apply() {
+                match crate::phoenix::access::apply() {
                     Ok(message) => write_log(log.as_deref(), &message),
                     Err(error) => write_log(log.as_deref(), &format!("access override: {error:#}")),
                 }
@@ -187,14 +187,14 @@ mod platform {
                     &format!("settings UI unavailable: {error:#}"),
                 ),
             }
-            match crate::messages::install() {
+            match crate::phoenix::messages::install() {
                 Ok(()) => write_log(log.as_deref(), "message receive hooks installed"),
                 Err(error) => write_log(
                     log.as_deref(),
                     &format!("message receive hooks unavailable: {error:#}"),
                 ),
             }
-            match crate::outgoing::install() {
+            match crate::phoenix::transport::install() {
                 Ok(()) => write_log(log.as_deref(), "HTTP send and response hooks installed"),
                 Err(error) => write_log(
                     log.as_deref(),
@@ -202,7 +202,7 @@ mod platform {
                 ),
             }
             #[cfg(target_arch = "x86_64")]
-            match crate::commands_desktop::install() {
+            match crate::commands::desktop::install() {
                 Ok(()) => write_log(log.as_deref(), "slash command hooks installed"),
                 Err(error) => write_log(
                     log.as_deref(),
@@ -210,21 +210,21 @@ mod platform {
                 ),
             }
             #[cfg(target_arch = "x86_64")]
-            match crate::profile_desktop::install() {
+            match crate::profiles::desktop::install() {
                 Ok(()) => write_log(log.as_deref(), "profile tab hooks installed"),
                 Err(error) => write_log(
                     log.as_deref(),
                     &format!("profile tab hooks unavailable: {error:#}"),
                 ),
             }
-            match crate::plugin_images::install() {
+            match crate::plugins::images::install() {
                 Ok(()) => write_log(log.as_deref(), "plugin image adapter installed"),
                 Err(error) => write_log(
                     log.as_deref(),
                     &format!("plugin image adapter unavailable: {error:#}"),
                 ),
             }
-            crate::plugin_events::start();
+            crate::plugins::events::start();
             let plugin = env::var_os("WORKSHOP_PLUGIN").map(PathBuf::from);
             if let Err(error) = std::thread::Builder::new()
                 .name("workshop-wasm".into())
@@ -252,11 +252,11 @@ mod platform {
         }
         let _ = plugin;
         let config = crate::settings::config::get();
-        for plugin in crate::plugins::list()
+        for plugin in crate::plugins::catalog::list()
             .iter()
-            .filter(|plugin| crate::plugins::enabled(plugin, &config))
+            .filter(|plugin| crate::plugins::catalog::enabled(plugin, &config))
         {
-            if crate::plugin_events::supports(plugin) {
+            if crate::plugins::events::supports(plugin) {
                 continue;
             }
             match crate::run_plugin(&plugin.bytes) {

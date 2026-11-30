@@ -1,4 +1,4 @@
-// Adapted from the MIT-licensed Sunbird patcher at 8559cbe. See NOTICE.md.
+// Adapted from the MIT-licensed Sunbird patcher at 8559cbe.
 //! Binary `AndroidManifest.xml` edits for a merged APK. The split attributes
 //! go and Play Core's `com.android.vending.splits.required` turns false, so it
 //! installs on its own. A rename changes `package`, provider authorities,

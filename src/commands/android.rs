@@ -7,7 +7,7 @@
 //! Phoenix's `picked://` registry, and dispatches a native `"paste"` view event
 //! onto the composer input so files attach cleanly to the draft.
 use crate::{
-    bridge::{self, Action},
+    phoenix::bridge::{self, Action},
     commands::{self, CommandDef, StagedAttachment},
 };
 use memchr::memmem;
@@ -389,7 +389,7 @@ pub fn filter_dispatch(bytes: &[u8]) -> Action {
                     }
                 }
 
-                crate::loader::log_info(&format!(
+                crate::phoenix::loader::log_info(&format!(
                     "cmd: intercepted Android composer /{} (input={input}, paste={target_input}, raw={text:?}, suggested={suggested_user:?})",
                     cmd.name
                 ));
@@ -459,7 +459,7 @@ pub fn try_intercept_interaction(req_id: Option<i32>, body: &[u8]) -> bool {
         (paste, composer, state.recent_picked.clone())
     };
 
-    crate::loader::log_info(&format!(
+    crate::phoenix::loader::log_info(&format!(
         "cmd: intercepted Android POST /interactions /{} (channel={}, paste={target_input:?})",
         parsed.cmd.name, parsed.channel_id
     ));
@@ -473,13 +473,13 @@ pub fn try_intercept_interaction(req_id: Option<i32>, body: &[u8]) -> bool {
 
     // Complete the dropped HTTP request with a synthetic 204 so Phoenix does not hang.
     if let Some(id) = req_id
-        && let Some(reply) = crate::outgoing::synthetic_http_reply(id, 204)
+        && let Some(reply) = crate::phoenix::transport::synthetic_http_reply(id, 204)
     {
         bridge::dispatch_deferred(reply);
     }
 
     let Some(target_input) = target_input else {
-        crate::loader::log_error("cmd: no active Android composer node to stage attachment into");
+        crate::phoenix::loader::log_error("cmd: no active Android composer node to stage attachment into");
         return true;
     };
 
@@ -533,7 +533,7 @@ fn stage_attachments_in_composer(target_input: i32, attachments: &[StagedAttachm
     let mut file_objs = Vec::with_capacity(attachments.len());
     for att in attachments {
         let Some(handle) = bridge::register_picked_file(&att.path, &att.mime_type) else {
-            crate::loader::log_error(&format!(
+            crate::phoenix::loader::log_error(&format!(
                 "cmd: failed to register {} in Phoenix picked:// registry",
                 att.path.display()
             ));
@@ -547,7 +547,7 @@ fn stage_attachments_in_composer(target_input: i32, attachments: &[StagedAttachm
             Some((w, h)) => (Value::I32(w), Value::I32(h)),
             None => (Value::Null, Value::Null),
         };
-        crate::loader::log_info(&format!(
+        crate::phoenix::loader::log_info(&format!(
             "cmd: registered {} ({}, {} bytes) -> {handle}",
             att.filename, att.mime_type, size
         ));
@@ -567,7 +567,7 @@ fn stage_attachments_in_composer(target_input: i32, attachments: &[StagedAttachm
     let payload = Value::Obj(vec![(FILES_KEY, Value::Arr(file_objs))]);
     let frame = encode_view_event(target_input, PASTE_EVENT, &payload);
     let ok = bridge::inject_view_event(&frame);
-    crate::loader::log_info(&format!(
+    crate::phoenix::loader::log_info(&format!(
         "cmd: dispatched paste event for {} attachment(s) to composer node {target_input} (ok={ok})",
         attachments.len()
     ));
@@ -593,7 +593,7 @@ fn spawn_command(
                 let _ = bridge::apply_ops(&encode(&[force_text_op(input, "")]));
             }
             let channel_id = channel_id
-                .or_else(crate::plugin_context::selected_channel_id)
+                .or_else(crate::plugins::context::selected_channel_id)
                 .unwrap_or_default();
             match commands::execute_command(
                 &cmd,
@@ -605,7 +605,7 @@ fn spawn_command(
             ) {
                 Ok(outcome) => {
                     if let Some(err) = outcome.error {
-                        crate::loader::log_error(&format!("cmd: /{} error: {err}", cmd.name));
+                        crate::phoenix::loader::log_error(&format!("cmd: /{} error: {err}", cmd.name));
                     }
                     if !outcome.attachments.is_empty() {
                         let current_target = {
@@ -619,7 +619,7 @@ fn spawn_command(
                     }
                 }
                 Err(err) => {
-                    crate::loader::log_error(&format!("cmd: /{} failed: {err:#}", cmd.name));
+                    crate::phoenix::loader::log_error(&format!("cmd: /{} failed: {err:#}", cmd.name));
                 }
             }
         });

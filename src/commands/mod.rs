@@ -1,4 +1,9 @@
 //! Generic cross-platform slash command API for Workshop WASM plugins.
+#[cfg(target_os = "android")]
+pub(crate) mod android;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) mod desktop;
+
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value, json};
 use std::{
@@ -93,9 +98,9 @@ fn valid_ident(s: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
-fn query_plugin_commands(plugin: &crate::plugins::Plugin) -> Vec<CommandDef> {
+fn query_plugin_commands(plugin: &crate::plugins::catalog::Plugin) -> Vec<CommandDef> {
     let Ok(Value::Array(items)) =
-        crate::plugin_events::dispatch(plugin, json!({"type": "commands"}))
+        crate::plugins::events::dispatch(plugin, json!({"type": "commands"}))
     else {
         return Vec::new();
     };
@@ -162,9 +167,9 @@ pub fn registered() -> Vec<CommandDef> {
     }
     let mut result = Vec::new();
     let mut next_id = COMMAND_ID_BASE;
-    for plugin in crate::plugins::list()
+    for plugin in crate::plugins::catalog::list()
         .iter()
-        .filter(|p| crate::plugins::enabled(p, &config))
+        .filter(|p| crate::plugins::catalog::enabled(p, &config))
     {
         let cached = {
             CACHE
@@ -568,14 +573,14 @@ pub fn execute_command(
     attachment_paths: BTreeMap<String, PathBuf>,
     raw_text: &str,
 ) -> Result<CommandOutcome> {
-    let plugin = crate::plugins::list()
+    let plugin = crate::plugins::catalog::list()
         .iter()
         .find(|p| p.id == cmd.plugin_id)
         .context("slash command plugin not found")?;
 
     let resolved_guild = guild_id
         .map(str::to_owned)
-        .or_else(|| crate::plugin_context::channel_guild_id(channel_id));
+        .or_else(|| crate::plugins::context::channel_guild_id(channel_id));
     let guild_ref = resolved_guild.as_deref();
 
     let mut opts_map = Map::new();
@@ -586,9 +591,9 @@ pub fn execute_command(
             .any(|o| o.name == k && o.kind == OptionKind::User);
         if is_user {
             if let Some(uid) = v["id"].as_str() {
-                opts_map.insert(k, crate::plugin_context::user_info(uid, guild_ref));
+                opts_map.insert(k, crate::plugins::context::user_info(uid, guild_ref));
             } else if let Some(raw) = v["raw"].as_str()
-                && let Some(resolved) = crate::plugin_context::find_user_by_name(raw, guild_ref)
+                && let Some(resolved) = crate::plugins::context::find_user_by_name(raw, guild_ref)
             {
                 opts_map.insert(k, resolved);
             } else {
@@ -611,7 +616,7 @@ pub fn execute_command(
                     opt_name,
                     json!({
                         "filename": filename,
-                        "data_base64": crate::plugin_network::base64_encode(&bytes),
+                        "data_base64": crate::plugins::network::base64_encode(&bytes),
                     }),
                 );
             }
@@ -627,9 +632,9 @@ pub fn execute_command(
         }
     }
 
-    let cur = crate::plugin_context::current_user();
+    let cur = crate::plugins::context::current_user();
     let current_user = if let Some(uid) = cur["id"].as_str() {
-        crate::plugin_context::user_info(uid, guild_ref)
+        crate::plugins::context::user_info(uid, guild_ref)
     } else {
         cur
     };
@@ -644,7 +649,7 @@ pub fn execute_command(
         "current_user": current_user,
     });
 
-    let response = crate::plugin_events::dispatch(plugin, event)?;
+    let response = crate::plugins::events::dispatch(plugin, event)?;
     let error = response["error"].as_str().map(str::to_owned);
     let mut attachments = Vec::new();
 
@@ -666,7 +671,7 @@ pub fn execute_command(
             let Some(b64) = item["data_base64"].as_str() else {
                 continue;
             };
-            let bytes = crate::plugin_network::base64_decode(b64)?;
+            let bytes = crate::plugins::network::base64_decode(b64)?;
             if bytes.is_empty() || bytes.len() > 8 * 1024 * 1024 {
                 bail!("command attachment size out of bounds");
             }

@@ -5,3 +5,10 @@ version = 4
 [[package]]
 name = "workshop-clear-urls"
 version = "0.1.0"
+dependencies = [
+ "workshop-sdk",
+]
+
+[[package]]
+name = "workshop-sdk"
+version = "0.1.0"

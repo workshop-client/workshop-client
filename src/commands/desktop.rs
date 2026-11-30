@@ -208,7 +208,7 @@ unsafe extern "C" fn main_image_base(
 
 /// Install the desktop Phoenix slash command interception hook.
 pub fn install() -> Result<()> {
-    crate::access::supported_build()?;
+    crate::phoenix::access::supported_build()?;
     let image = unsafe { Image::loaded() }
         .into_iter()
         .find(|image| image.file_name() == "discord-phoenix")

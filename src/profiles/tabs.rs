@@ -102,9 +102,9 @@ fn valid_id(s: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
-fn query_plugin_tabs(plugin: &crate::plugins::Plugin) -> Vec<ProfileTabDef> {
+fn query_plugin_tabs(plugin: &crate::plugins::catalog::Plugin) -> Vec<ProfileTabDef> {
     let Ok(Value::Array(items)) =
-        crate::plugin_events::dispatch(plugin, json!({"type": "profile_tabs"}))
+        crate::plugins::events::dispatch(plugin, json!({"type": "profile_tabs"}))
     else {
         return Vec::new();
     };
@@ -150,9 +150,9 @@ pub fn registered() -> Vec<ProfileTabDef> {
         return Vec::new();
     }
     let mut result = Vec::new();
-    for plugin in crate::plugins::list()
+    for plugin in crate::plugins::catalog::list()
         .iter()
-        .filter(|p| crate::plugins::enabled(p, &config))
+        .filter(|p| crate::plugins::catalog::enabled(p, &config))
     {
         let cached = {
             TABS_CACHE
@@ -213,9 +213,9 @@ pub fn set_view(plugin_id: &str, tab_id: &str, user_id: &str, state: CacheState)
 }
 
 fn current_user_info() -> Value {
-    let cur = crate::plugin_context::current_user();
+    let cur = crate::plugins::context::current_user();
     if let Some(uid) = cur["id"].as_str() {
-        crate::plugin_context::user_info(uid, None)
+        crate::plugins::context::user_info(uid, None)
     } else {
         cur
     }
@@ -224,7 +224,7 @@ fn current_user_info() -> Value {
 /// Synchronously render one profile tab via its owning WASM plugin (call from a worker thread).
 #[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn render_tab(plugin_id: &str, tab_id: &str, user_id: &str) -> Result<ProfileTabView> {
-    let plugin = crate::plugins::list()
+    let plugin = crate::plugins::catalog::list()
         .iter()
         .find(|p| p.id == plugin_id)
         .context("profile tab plugin not found")?;
@@ -232,10 +232,10 @@ pub fn render_tab(plugin_id: &str, tab_id: &str, user_id: &str) -> Result<Profil
         "type": "profile_tab_render",
         "tab_id": tab_id,
         "user_id": user_id,
-        "user": crate::plugin_context::user_info(user_id, None),
+        "user": crate::plugins::context::user_info(user_id, None),
         "current_user": current_user_info(),
     });
-    let raw = crate::plugin_events::dispatch(plugin, event)?;
+    let raw = crate::plugins::events::dispatch(plugin, event)?;
     let view: ProfileTabView =
         serde_json::from_value(raw).context("invalid profile tab view payload")?;
     Ok(view)
@@ -250,7 +250,7 @@ pub fn run_action(
     action: &str,
     extra: Value,
 ) -> Result<ProfileTabView> {
-    let plugin = crate::plugins::list()
+    let plugin = crate::plugins::catalog::list()
         .iter()
         .find(|p| p.id == plugin_id)
         .context("profile tab plugin not found")?;
@@ -264,10 +264,10 @@ pub fn run_action(
     payload.insert("action".into(), json!(action));
     payload.insert(
         "user".into(),
-        crate::plugin_context::user_info(user_id, None),
+        crate::plugins::context::user_info(user_id, None),
     );
     payload.insert("current_user".into(), current_user_info());
-    let raw = crate::plugin_events::dispatch(plugin, Value::Object(payload))?;
+    let raw = crate::plugins::events::dispatch(plugin, Value::Object(payload))?;
     let view: ProfileTabView =
         serde_json::from_value(raw).context("invalid profile tab action response")?;
     Ok(view)

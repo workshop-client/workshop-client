@@ -293,6 +293,14 @@ dependencies = [
  "gif 0.13.3",
  "image",
  "serde_json",
+ "workshop-sdk",
+]
+
+[[package]]
+name = "workshop-sdk"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

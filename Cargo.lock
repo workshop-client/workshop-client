@@ -437,7 +437,12 @@ dependencies = [
  "serde",
  "serde_json",
  "wasmi",
+ "workshop-sdk",
 ]
+
+[[package]]
+name = "workshop-sdk"
+version = "0.1.0"
 
 [[package]]
 name = "zmij"

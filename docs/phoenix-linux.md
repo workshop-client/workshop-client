@@ -36,7 +36,7 @@ The loader and bundled hello WASM plugin ran inside `discord-phoenix` PID 53287.
 
 ## Independent client access-screen override
 
-Workshop's implementation is in `src/access.rs`. Sunbird was inspected to understand the access-status semantics, so this is not a clean-room implementation. No Sunbird source code or locator implementation was copied. Workshop uses a different patch point and checks the exact local ELF build instead of adopting Sunbird's signature scanner.
+Workshop's implementation is in [the Phoenix access adapter](../src/phoenix/access.rs). Sunbird was inspected to understand the access-status semantics, so this is not a clean-room implementation. No Sunbird source code or locator implementation was copied. Workshop uses a different patch point and checks the exact local ELF build instead of adopting Sunbird's signature scanner.
 
 Local `objdump` disassembly identified the predicate at ELF virtual address `0x0e3176a1`. It checks a signed-in state, calls the access getter, compares its byte result against 2, and returns whether the result differs. Its alternate branch already returns false. At `0x0e3176af`, Workshop replaces the three-byte `setne al` with `xor eax,eax; nop`. The getter, stack adjustment and return remain intact. Sunbird instead replaces the getter's entry with a constant-return implementation.
 

@@ -96,6 +96,14 @@ name = "workshop-reviewdb"
 version = "1.0.0"
 dependencies = [
  "serde_json",
+ "workshop-sdk",
+]
+
+[[package]]
+name = "workshop-sdk"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

@@ -1,7 +1,7 @@
 //! Adds Workshop plugin pages to Phoenix's Android profile pager.
 use crate::{
-    bridge::{self, Action},
-    profile_tabs::{self, ProfileTabDef, ProfileTabView, TabEntry},
+    phoenix::bridge::{self, Action},
+    profiles::tabs::{self as profile_tabs, ProfileTabDef, ProfileTabView, TabEntry},
 };
 use phoenix_ui_mobile::{
     Op, Prop, Props, ViewKind, encode, get_prop, mirror::Mirror, prop, set_prop,
@@ -121,7 +121,7 @@ fn open_reviewdb_consent(tab: TabKey) {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
-        crate::loader::log_error("profile tabs: could not open Discord authorization");
+        crate::phoenix::loader::log_error("profile tabs: could not open Discord authorization");
     }
 }
 
@@ -147,7 +147,7 @@ pub fn track_reviewdb_consent(url: &str, path: &str, id: i32) -> bool {
         return false;
     };
     consent.request = Some(id);
-    crate::loader::log_info("ReviewDB: Discord consent request received");
+    crate::phoenix::loader::log_info("ReviewDB: Discord consent request received");
     true
 }
 
@@ -187,7 +187,7 @@ pub fn complete_reviewdb_consent(id: i32, status: u16, body: &[u8]) -> Option<Ve
 }
 
 fn exchange_reviewdb_consent(code: &str) -> anyhow::Result<()> {
-    let current_user = crate::plugin_context::current_user();
+    let current_user = crate::plugins::context::current_user();
     let user = current_user["id"]
         .as_str()
         .ok_or_else(|| anyhow::anyhow!("Workshop could not identify your Discord account."))?;
@@ -288,7 +288,7 @@ fn update(id: i32, prop: Prop, value: Value) -> Op {
 
 fn apply(ops: &[Op]) {
     if !ops.is_empty() && !bridge::apply_ops(&encode(ops)) {
-        crate::loader::log_error("profile tabs: failed to update Android UI");
+        crate::phoenix::loader::log_error("profile tabs: failed to update Android UI");
     }
 }
 
@@ -888,7 +888,7 @@ impl State {
         let avatar = if entry.avatar.starts_with("https://") {
             entry.avatar.clone()
         } else {
-            crate::plugin_context::default_avatar_url(&entry.author_id, None)
+            crate::plugins::context::default_avatar_url(&entry.author_id, None)
         };
         let avatar = self.node(
             ops,
@@ -1257,7 +1257,7 @@ impl State {
 fn finish_reviewdb_consent(key: TabKey, code: &str) {
     let result = exchange_reviewdb_consent(code);
     if result.is_ok() {
-        crate::loader::log_info("ReviewDB: verified session saved");
+        crate::phoenix::loader::log_info("ReviewDB: verified session saved");
         for profile in state().profiles.values_mut() {
             for tab in &mut profile.tabs {
                 if tab.definition.plugin_id == "reviewdb" {
@@ -1267,7 +1267,7 @@ fn finish_reviewdb_consent(key: TabKey, code: &str) {
             }
         }
     } else {
-        crate::loader::log_error("ReviewDB: sign-in did not save a session");
+        crate::phoenix::loader::log_error("ReviewDB: sign-in did not save a session");
     }
 
     let user = {

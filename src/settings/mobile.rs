@@ -1,5 +1,5 @@
 //! Native "Workshop" row and Settings pages injected into Android Phoenix's UI-op stream.
-use crate::bridge::{self, Action};
+use crate::phoenix::bridge::{self, Action};
 use memchr::memmem;
 use phoenix_ui_mobile::{
     ChildEdit, Node, Op, Prop, Props, ViewKind, decode, encode,
@@ -240,12 +240,12 @@ pub fn start() {
                     ops
                 };
                 if !ops.is_empty() && !bridge::apply_ops(&encode(&ops)) {
-                    crate::loader::log_error("settings: failed to apply UI update");
+                    crate::phoenix::loader::log_error("settings: failed to apply UI update");
                 }
             }
         })
         .ok();
-    crate::loader::log_info("settings: Android Workshop Settings ready");
+    crate::phoenix::loader::log_info("settings: Android Workshop Settings ready");
 }
 
 fn apply_action(job: &Job) {
@@ -257,7 +257,7 @@ fn apply_action(job: &Job) {
         Press::TogglePluginsEnabled => crate::settings::config::set(0, !config.plugins_enabled),
         Press::TogglePluginLogging => crate::settings::config::set(1, !config.plugin_logging),
         Press::TogglePlugin(index) => {
-            if let Some(plugin) = crate::plugins::list().get(index) {
+            if let Some(plugin) = crate::plugins::catalog::list().get(index) {
                 let on = config
                     .plugin_enabled
                     .get(&plugin.id)
@@ -269,7 +269,7 @@ fn apply_action(job: &Job) {
             }
         }
         Press::TogglePluginSetting(schema_index) => {
-            if let Some(schema) = crate::plugin_events::schemas().get(schema_index) {
+            if let Some(schema) = crate::plugins::events::schemas().get(schema_index) {
                 let on = config
                     .plugin_settings
                     .get(&schema.plugin_id)
@@ -284,7 +284,7 @@ fn apply_action(job: &Job) {
         Press::OpenMain | Press::OpenPlugin(_) | Press::Back => Ok(()),
     };
     if let Err(error) = result {
-        crate::loader::log_error(&format!("settings: save failed: {error:#}"));
+        crate::phoenix::loader::log_error(&format!("settings: save failed: {error:#}"));
     }
 }
 
@@ -299,9 +299,9 @@ fn rewrite_image_uris(ops: &mut [Op]) -> bool {
             if *key == Prop::URI
                 && let Value::Str(url) = value
                 && url.contains("workshop_global_")
-                && let Some(replacement) = crate::plugin_events::image(url)
+                && let Some(replacement) = crate::plugins::events::image(url)
             {
-                crate::loader::log_info(&format!("badge image: -> {replacement}"));
+                crate::phoenix::loader::log_info(&format!("badge image: -> {replacement}"));
                 *url = replacement;
                 changed = true;
             }
@@ -315,7 +315,7 @@ pub fn rewrite_ops(batch: &[u8]) -> Action {
     let Ok(mut ops) = decode(batch) else {
         return Action::Pass;
     };
-    let profile = crate::profile_mobile::rewrite(&ops);
+    let profile = crate::profiles::android::rewrite(&ops);
     let mut changed = profile.is_some();
     if let Some(profile) = profile {
         ops = profile;
@@ -530,7 +530,7 @@ fn switch_row(
 
 fn main_sections() -> Vec<Tree> {
     let config = crate::settings::config::get();
-    let plugins = crate::plugins::list();
+    let plugins = crate::plugins::catalog::list();
     let plugin_rows = plugins
         .iter()
         .enumerate()
@@ -552,7 +552,7 @@ fn main_sections() -> Vec<Tree> {
         .collect::<Vec<_>>();
     let enabled_count = plugins
         .iter()
-        .filter(|plugin| crate::plugins::enabled(plugin, &config))
+        .filter(|plugin| crate::plugins::catalog::enabled(plugin, &config))
         .count();
 
     vec![
@@ -591,7 +591,7 @@ fn main_sections() -> Vec<Tree> {
 
 fn plugin_sections(index: usize) -> (String, Vec<Tree>) {
     let config = crate::settings::config::get();
-    let Some(plugin) = crate::plugins::list().get(index) else {
+    let Some(plugin) = crate::plugins::catalog::list().get(index) else {
         return ("Plugin".to_owned(), Vec::new());
     };
     let on = config
@@ -608,7 +608,7 @@ fn plugin_sections(index: usize) -> (String, Vec<Tree>) {
         Press::TogglePlugin(index),
     )];
 
-    for (schema_index, schema) in crate::plugin_events::schemas().iter().enumerate() {
+    for (schema_index, schema) in crate::plugins::events::schemas().iter().enumerate() {
         if schema.plugin_id != plugin.id {
             continue;
         }
@@ -883,7 +883,7 @@ impl Settings {
                 entry: None,
                 stack: Vec::new(),
             });
-            crate::loader::log_info("settings: detected Discord Settings screen");
+            crate::phoenix::loader::log_info("settings: detected Discord Settings screen");
         }
     }
 

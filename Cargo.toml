@@ -2,6 +2,7 @@
 name = "workshop-client"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 publish = false
 
 [lib]
@@ -23,6 +24,7 @@ codegen-units = 1
 strip = "symbols"
 
 [dependencies]
+workshop-sdk = { path = "sdk", default-features = false }
 anyhow = "1"
 wasmi = { version = "2.0.3", default-features = false, features = ["std", "validate", "stable", "auto-dispatch"] }
 libc = "0.2"

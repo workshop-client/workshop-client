@@ -82,10 +82,10 @@ pub fn request(
 
 #[cfg(target_os = "android")]
 fn fetch(url: &str) -> Result<Value> {
-    match crate::bridge::http_get(url) {
+    match crate::phoenix::bridge::http_get(url) {
         Ok((status, body)) => Ok(json!({"status": status, "body": body})),
         Err(error) => {
-            crate::loader::log_error(&format!("http_get failed for {url}: {error:#}"));
+            crate::phoenix::loader::log_error(&format!("http_get failed for {url}: {error:#}"));
             Err(error)
         }
     }
@@ -93,10 +93,10 @@ fn fetch(url: &str) -> Result<Value> {
 
 #[cfg(target_os = "android")]
 fn fetch_bytes(url: &str) -> Result<(u16, Vec<u8>)> {
-    match crate::bridge::http_get_bytes(url) {
+    match crate::phoenix::bridge::http_get_bytes(url) {
         Ok(res) => Ok(res),
         Err(error) => {
-            crate::loader::log_error(&format!("http_get_bytes failed for {url}: {error:#}"));
+            crate::phoenix::loader::log_error(&format!("http_get_bytes failed for {url}: {error:#}"));
             Err(error)
         }
     }
@@ -109,10 +109,10 @@ fn send_request(
     headers: &[(String, String)],
     body: Option<&[u8]>,
 ) -> Result<(u16, Vec<u8>)> {
-    match crate::bridge::http_request(method, url, headers, body) {
+    match crate::phoenix::bridge::http_request(method, url, headers, body) {
         Ok(res) => Ok(res),
         Err(error) => {
-            crate::loader::log_error(&format!("http_request {method} {url} failed: {error:#}"));
+            crate::phoenix::loader::log_error(&format!("http_request {method} {url} failed: {error:#}"));
             Err(error)
         }
     }

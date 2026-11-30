@@ -15,7 +15,7 @@ type Fetch = unsafe fn(*const c_void, *const u8, usize, usize, usize, usize) -> 
 static FETCH: OnceLock<Fetch> = OnceLock::new();
 static URLS: LazyLock<Mutex<HashSet<&'static str>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 pub fn install() -> anyhow::Result<()> {
-    crate::access::supported_build()?;
+    crate::phoenix::access::supported_build()?;
     let image = unsafe { Image::loaded() }
         .into_iter()
         .find(|image| image.file_name() == "discord-phoenix")
@@ -52,7 +52,7 @@ unsafe fn fetch(
         if !url.contains("/badge-icons/") {
             return None;
         }
-        let rewritten = crate::plugin_events::image(url);
+        let rewritten = crate::plugins::events::image(url);
         eprintln!(
             "[workshop] badge image request: rewritten={}",
             rewritten.is_some()

@@ -3,7 +3,6 @@
 //! and attaches it directly to the user's message draft.
 use gif::{DisposalMethod, Encoder, Frame, Repeat};
 use serde_json::{Value, json};
-use std::sync::Mutex;
 
 const LIMIT: usize = 8 * 1024 * 1024;
 const DEFAULT_RESOLUTION: usize = 120;
@@ -20,67 +19,14 @@ const HAND_PNGS: [&[u8]; 5] = [
     include_bytes!("../assets/hand4.png"),
 ];
 
-static INPUT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
-
-#[link(wasm_import_module = "workshop")]
-unsafe extern "C" {
-    fn call(ptr: *const u8, len: i32, out: *mut u8, capacity: i32) -> i32;
-}
+workshop_sdk::event_plugin!(handle);
 
 fn host(request: Value) -> Value {
-    let bytes = serde_json::to_vec(&request).unwrap_or_default();
     let capacity = match request["op"].as_str() {
         Some("http_get_bytes" | "http_get" | "storage_get") => LIMIT,
         _ => 65_536,
     };
-    let mut output = vec![0u8; capacity];
-    let length = unsafe {
-        call(
-            bytes.as_ptr(),
-            bytes.len() as i32,
-            output.as_mut_ptr(),
-            output.len() as i32,
-        )
-    };
-    if length < 0 || length as usize > output.len() {
-        return Value::Null;
-    }
-    serde_json::from_slice(&output[..length as usize]).unwrap_or(Value::Null)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn workshop_abi_version() -> i32 {
-    1
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn workshop_start() {}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn workshop_buffer() -> *mut u8 {
-    let mut input = INPUT.lock().unwrap();
-    input.resize(LIMIT, 0);
-    input.as_mut_ptr()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn workshop_event(length: i32) -> i32 {
-    if length < 0 || length as usize > LIMIT {
-        return -1;
-    }
-    let mut input = INPUT.lock().unwrap();
-    let Ok(request) = serde_json::from_slice::<Value>(&input[..length as usize]) else {
-        return -1;
-    };
-    let result = handle(request);
-    let Ok(bytes) = serde_json::to_vec(&result) else {
-        return -1;
-    };
-    if bytes.len() > LIMIT {
-        return -1;
-    }
-    input[..bytes.len()].copy_from_slice(&bytes);
-    bytes.len() as i32
+    workshop_sdk::host::call(request, capacity).unwrap_or(Value::Null)
 }
 
 fn handle(request: Value) -> Value {

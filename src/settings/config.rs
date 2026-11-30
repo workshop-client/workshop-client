@@ -92,7 +92,7 @@ pub fn set(index: u64, checked: bool) -> anyhow::Result<()> {
         1 => next.plugin_logging = checked,
         2 => next.access_override = checked,
         index if index >= 1000 => {
-            let setting = crate::plugin_events::schemas()
+            let setting = crate::plugins::events::schemas()
                 .get((index - 1000) as usize)
                 .ok_or_else(|| anyhow::anyhow!("unknown plugin setting"))?;
             next.plugin_settings
@@ -101,7 +101,7 @@ pub fn set(index: u64, checked: bool) -> anyhow::Result<()> {
                 .insert(setting.key.clone(), checked);
         }
         index if index >= 100 => {
-            let plugin = crate::plugins::list()
+            let plugin = crate::plugins::catalog::list()
                 .get((index - 100) as usize)
                 .ok_or_else(|| anyhow::anyhow!("unknown plugin"))?;
             next.plugin_enabled.insert(plugin.id.clone(), checked);
@@ -117,7 +117,7 @@ pub fn set(index: u64, checked: bool) -> anyhow::Result<()> {
 pub fn set_all_plugins(enabled: bool) -> anyhow::Result<()> {
     let mut config = CONFIG.lock().unwrap_or_else(|e| e.into_inner());
     let mut next = config.clone();
-    for plugin in crate::plugins::list() {
+    for plugin in crate::plugins::catalog::list() {
         next.plugin_enabled.insert(plugin.id.clone(), enabled);
     }
     save(&next)?;

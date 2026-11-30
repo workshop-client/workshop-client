@@ -190,7 +190,7 @@ pub fn switch_version(plugin_id: &str, bundled_version: &str, target: CatalogVer
         ));
         drop(reg);
         let _ = crate::settings::config::set_plugin_version(&plugin_id, &bundled_version);
-        crate::plugin_events::reload(&plugin_id);
+        crate::plugins::events::reload(&plugin_id);
         return;
     }
 
@@ -212,7 +212,7 @@ pub fn switch_version(plugin_id: &str, bundled_version: &str, target: CatalogVer
                     drop(reg);
                     let _ =
                         crate::settings::config::set_plugin_version(&plugin_id, &target.version);
-                    crate::plugin_events::reload(&plugin_id);
+                    crate::plugins::events::reload(&plugin_id);
                 }
                 Err(err) => {
                     reg.status = Some(format!("Version switch failed: {err}"));
@@ -290,7 +290,7 @@ fn fetch_bytes(url: &str) -> Result<Vec<u8>> {
 
 #[cfg(target_os = "android")]
 fn fetch_bytes(url: &str) -> Result<Vec<u8>> {
-    let (status, body) = crate::bridge::http_get(url)?;
+    let (status, body) = crate::phoenix::bridge::http_get(url)?;
     if !(200..300).contains(&status) {
         bail!("HTTP {status}");
     }

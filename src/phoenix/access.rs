@@ -34,7 +34,7 @@ fn validate(header: &[u8], code: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn supported_build() -> Result<()> {
+pub(crate) fn supported_build() -> Result<()> {
     let mut header = [0u8; 0x340];
     File::open("/proc/self/exe")?.read_exact(&mut header)?;
     validate(&header, ORIGINAL)

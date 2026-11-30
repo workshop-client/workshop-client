@@ -7,6 +7,8 @@ A Linux-first Discord Phoenix client mod with sandboxed WebAssembly (WASM) plugi
 
 Workshop launches Discord Phoenix through a native Linux loader (`libworkshop_client.so`) and runs WASM plugins inside the Phoenix process on a dedicated worker thread.
 
+[Join the Workshop developer Discord](https://discord.gg/eTvYv95PCG)
+
 ## Bundled Plugins
 
 - **[Clear URLs](plugins/clear-urls/README.md)** — Strips tracking parameters from outgoing and incoming message URLs.
@@ -106,15 +108,16 @@ adb shell getprop ro.build.version.sdk
 
 ## Writing Plugins
 
-Plugins target core WebAssembly (`wasm32-unknown-unknown`) with an explicit host ABI—no WASI imports or `wasm-bindgen` glue. Any language that compiles to compatible core WASM can be used.
+Use the [Workshop SDK](sdk) to write Rust plugins for Linux and Android. Build a single `wasm32-unknown-unknown` module and use it on both hosts. The installed Workshop build determines which native integrations are available. Plugins written in other languages can call the same core WASM ABI.
 
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo build --manifest-path examples/rust-plugin/Cargo.toml --target wasm32-unknown-unknown --release
-cargo run -- run-plugin examples/rust-plugin/target/wasm32-unknown-unknown/release/workshop_hello.wasm
+plugin="$(realpath examples/rust-plugin/target/wasm32-unknown-unknown/release/workshop_hello.wasm)"
+WORKSHOP_PLUGIN="$plugin" cargo run -- plugin-event "file:$plugin" '{"type":"settings"}'
 ```
 
-See [docs/plugin-api.md](docs/plugin-api.md) for the host ABI, event hooks, and resource limits.
+See the [plugin API guide](docs/plugin-api.md) for setup, event hooks, and resource limits.
 
 ## Packaging (Linux x64)
 
@@ -124,8 +127,8 @@ scripts/package-linux.sh
 
 Builds a compact, stripped distribution archive at `target/package/workshop-client-linux-x64.tar.gz` (omitting developer CLI commands and `.wat` support). Discord itself is not bundled. Global Badges image preparation currently requires `curl`, ImageMagick, `ffmpeg`, and `timeout` on the host system.
 
-## Documentation & Attribution
+## Documentation & License
 
 - [Plugin API](docs/plugin-api.md)
 - [Phoenix Linux Notes](docs/phoenix-linux.md)
-- [Attribution & Licenses](NOTICE.md)
+- [GNU General Public License v3.0 only](LICENSE)

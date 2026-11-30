@@ -20,6 +20,10 @@ fn main() {
     let local_cargo = manifest_dir.join(".local/cargo/bin/cargo");
     let use_local = local_cargo.is_file() && env::var_os("WORKSHOP_USE_SYSTEM_CARGO").is_none();
 
+    println!("cargo:rerun-if-env-changed=WORKSHOP_USE_SYSTEM_CARGO");
+    println!("cargo:rerun-if-changed=sdk/Cargo.toml");
+    println!("cargo:rerun-if-changed=sdk/src");
+
     for (dir, crate_name) in BUNDLED {
         let plugin_dir = manifest_dir.join("plugins").join(dir);
         println!(
@@ -33,6 +37,10 @@ fn main() {
         println!(
             "cargo:rerun-if-changed={}",
             plugin_dir.join("src").display()
+        );
+        println!(
+            "cargo:rerun-if-changed={}",
+            plugin_dir.join("Cargo.lock").display()
         );
         let assets_dir = plugin_dir.join("assets");
         if assets_dir.is_dir() {
@@ -62,6 +70,7 @@ fn main() {
         let status = cmd
             .args([
                 "build",
+                "--locked",
                 "--manifest-path",
                 &plugin_dir.join("Cargo.toml").to_string_lossy(),
                 "--target",

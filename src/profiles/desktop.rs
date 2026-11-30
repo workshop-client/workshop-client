@@ -4,7 +4,7 @@
 //! Discord's native `profile-tab-list` alongside Activity, Mutual Friends, and Mutual Servers,
 //! and renders the active plugin tab's UI inside Phoenix's native `profile-tab-body`.
 use crate::{
-    profile_tabs::{self, CacheState, ProfileTabDef, ProfileTabView},
+    profiles::tabs::{self as profile_tabs, CacheState, ProfileTabDef, ProfileTabView},
     settings::widgets::{self, Any, BtnSize, BtnVariant, Div, Text},
 };
 use anyhow::{Context, Result, bail};
@@ -179,7 +179,7 @@ fn modal_user_id(modal: *mut c_void) -> Option<String> {
 }
 
 pub fn install() -> Result<()> {
-    crate::access::supported_build()?;
+    crate::phoenix::access::supported_build()?;
     let image = unsafe { Image::loaded() }
         .into_iter()
         .find(|i| i.file_name() == "discord-phoenix")
@@ -260,7 +260,7 @@ fn trigger_fetch(app: *mut c_void, plugin_id: String, tab_id: String, user_id: S
     if !profile_tabs::mark_loading(&plugin_id, &tab_id, &user_id) {
         return;
     }
-    crate::commands_desktop::spawn_background_and_notify_profile(app, move || {
+    crate::commands::desktop::spawn_background_and_notify_profile(app, move || {
         let state = match profile_tabs::render_tab(&plugin_id, &tab_id, &user_id) {
             Ok(view) => CacheState::Ready(view),
             Err(err) => CacheState::Error(format!("{err:#}")),
@@ -280,7 +280,7 @@ fn trigger_action(
     if app.is_null() || user_id.is_empty() {
         return;
     }
-    crate::commands_desktop::spawn_background_and_notify_profile(app, move || {
+    crate::commands::desktop::spawn_background_and_notify_profile(app, move || {
         let state = match profile_tabs::run_action(&plugin_id, &tab_id, &user_id, action, extra) {
             Ok(view) => CacheState::Ready(view),
             Err(err) => CacheState::Error(format!("{err:#}")),
@@ -769,7 +769,7 @@ fn populate_review_body(
 
 fn review_entry(
     tab: &ProfileTabDef,
-    entry: &crate::profile_tabs::TabEntry,
+    entry: &crate::profiles::tabs::TabEntry,
     idx: usize,
     auth_url: Option<String>,
     state: &mut UiState,

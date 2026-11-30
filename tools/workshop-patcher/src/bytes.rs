@@ -1,4 +1,4 @@
-// Adapted from the MIT-licensed Sunbird patcher at 8559cbe. See NOTICE.md.
+// Adapted from the MIT-licensed Sunbird patcher at 8559cbe.
 //! Bounds-checked little-endian reads, since every input is downloaded.
 
 use std::ops::Range;

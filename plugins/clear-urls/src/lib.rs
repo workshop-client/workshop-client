@@ -1,10 +1,5 @@
 //! Removes tracking query parameters without reformatting retained URL bytes.
 //! Tracking rules are based on Sunbird Clear URLs by amaanq.
-use std::sync::Mutex;
-
-const BUFFER_SIZE: usize = 65_536;
-static BUFFER: Mutex<[u8; BUFFER_SIZE]> = Mutex::new([0; BUFFER_SIZE]);
-
 const TRACKING_PARAMETERS: &[&str] = &[
     "ref_src",
     "ref_url",
@@ -188,32 +183,8 @@ pub fn clean_links(text: &str) -> String {
     result
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn workshop_abi_version() -> i32 {
-    1
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn workshop_start() {}
-#[unsafe(no_mangle)]
-pub extern "C" fn workshop_buffer() -> *mut u8 {
-    BUFFER.lock().unwrap().as_mut_ptr()
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn workshop_on_message(_event: i32, length: i32) -> i32 {
-    let Ok(length) = usize::try_from(length) else {
-        return -1;
-    };
-    if length > BUFFER_SIZE {
-        return -1;
-    }
-    let mut buffer = BUFFER.lock().unwrap();
-    let Ok(text) = std::str::from_utf8(&buffer[..length]) else {
-        return -1;
-    };
-    let cleaned = clean_links(text);
-    if cleaned.len() > BUFFER_SIZE {
-        return -1;
-    }
-    buffer[..cleaned.len()].copy_from_slice(cleaned.as_bytes());
-    cleaned.len() as i32
+workshop_sdk::message_plugin!(transform);
+
+fn transform(_: workshop_sdk::MessageEvent, text: &str) -> String {
+    clean_links(text)
 }

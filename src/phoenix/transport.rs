@@ -123,7 +123,7 @@ mod platform {
         }
     }
     pub fn install() -> anyhow::Result<()> {
-        crate::access::supported_build()?;
+        crate::phoenix::access::supported_build()?;
         let image = unsafe { Image::loaded() }
             .into_iter()
             .find(|i| i.file_name() == "discord-phoenix")
@@ -215,7 +215,7 @@ mod platform {
                 return;
             }
             let raw = std::slice::from_raw_parts(bytes.ptr, bytes.len);
-            let Some(rewritten) = crate::messages::rewrite_json(crate::MessageEvent::Send, raw)
+            let Some(rewritten) = crate::phoenix::messages::rewrite_json(crate::MessageEvent::Send, raw)
             else {
                 return;
             };
@@ -275,7 +275,7 @@ mod platform {
                     return;
                 }
                 let raw = std::slice::from_raw_parts(bytes.ptr, bytes.len);
-                if let Some(rewritten) = crate::plugin_events::request_cleanup(method, path, raw) {
+                if let Some(rewritten) = crate::plugins::events::request_cleanup(method, path, raw) {
                     let old = std::ptr::replace(bytes, owned(rewritten));
                     ((*old.vtable).drop)(old.data.load(Ordering::Relaxed), old.ptr, old.len);
                 }
@@ -317,7 +317,7 @@ mod platform {
                 }
                 let bytes = std::slice::from_raw_parts(result.body.ptr, result.body.len);
                 let Some((status, body)) =
-                    crate::plugin_events::http_response(&method, &path, result.status, bytes)
+                    crate::plugins::events::http_response(&method, &path, result.status, bytes)
                 else {
                     return;
                 };
@@ -350,7 +350,7 @@ mod platform {
 }
 #[cfg(target_os = "android")]
 mod platform {
-    use crate::bridge::Action;
+    use crate::phoenix::bridge::Action;
     use phoenix_wire::{
         DispatchEvent, HostCall, Key, Value, decode_dispatch, edit_frames, put_i32_len, put_value,
     };
@@ -451,7 +451,7 @@ mod platform {
             headers: headers_key,
         };
         let _ = REQ_KEYS.set(keys);
-        crate::loader::log_info(&format!(
+        crate::phoenix::loader::log_info(&format!(
             "http: discovered Networking.request ({}.{})",
             keys.module, keys.method_id
         ));
@@ -528,23 +528,23 @@ mod platform {
         let Some(path) = api_path(url).map(str::to_owned) else {
             return Action::Pass;
         };
-        crate::commands_android::observe_channel_from_path(&path);
+        crate::commands::android::observe_channel_from_path(&path);
         if method == "GET" {
-            crate::profile_mobile::observe_request(&path);
+            crate::profiles::android::observe_request(&path);
         }
 
         let req_id = call.args.field(keys.id).and_then(Value::as_i32);
         if method == "POST"
             && path.split('?').next() == Some("/interactions")
             && !call.body.is_empty()
-            && crate::commands_android::try_intercept_interaction(req_id, &call.body)
+            && crate::commands::android::try_intercept_interaction(req_id, &call.body)
         {
             return Action::Drop;
         }
 
         let reviewdb_consent = method == "POST"
             && req_id
-                .is_some_and(|id| crate::profile_mobile::track_reviewdb_consent(url, &path, id));
+                .is_some_and(|id| crate::profiles::android::track_reviewdb_consent(url, &path, id));
 
         if let Some(id) = req_id
             && (reviewdb_consent
@@ -569,10 +569,10 @@ mod platform {
         }
 
         let rewritten = if is_message_send(&method, &path) {
-            crate::messages::rewrite_json(crate::MessageEvent::Send, &call.body)
+            crate::phoenix::messages::rewrite_json(crate::MessageEvent::Send, &call.body)
                 .map(String::into_bytes)
         } else if method == "PATCH" && path.contains("/users/@me") {
-            crate::plugin_events::request_cleanup(&method, &path, &call.body)
+            crate::plugins::events::request_cleanup(&method, &path, &call.body)
         } else {
             None
         };
@@ -603,14 +603,14 @@ mod platform {
 
     fn rewrite_message_list(body: &[u8]) -> Option<Vec<u8>> {
         let mut list: serde_json::Value = serde_json::from_slice(body).ok()?;
-        crate::plugin_context::observe_users_in_value(&list);
+        crate::plugins::context::observe_users_in_value(&list);
         let items = list.as_array_mut()?;
         let mut changed = false;
         for msg in items {
             let Some(content) = msg.get("content").and_then(|v| v.as_str()) else {
                 continue;
             };
-            let cleaned = crate::plugins::transform(crate::MessageEvent::Receive, content);
+            let cleaned = crate::plugins::catalog::transform(crate::MessageEvent::Receive, content);
             if cleaned != content {
                 msg["content"] = cleaned.into();
                 changed = true;
@@ -677,7 +677,7 @@ mod platform {
                 } else {
                     None
                 };
-                crate::loader::log_info(&format!(
+                crate::phoenix::loader::log_info(&format!(
                     "http: discovered @http event ({event}, status_key={status:?})"
                 ));
                 HttpEventKeys { event, status }
@@ -692,7 +692,7 @@ mod platform {
             let base = in_flight.path.split('?').next().unwrap_or(&in_flight.path);
             if base.ends_with("/users/@me") {
                 if let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) {
-                    crate::plugin_context::observe(&value);
+                    crate::plugins::context::observe(&value);
                 }
                 continue;
             }
@@ -702,7 +702,7 @@ mod platform {
             }
 
             let new_body = if base == "/oauth2/authorize" {
-                crate::profile_mobile::complete_reviewdb_consent(id, status, body)
+                crate::profiles::android::complete_reviewdb_consent(id, status, body)
             } else if base.contains("/channels/") && base.ends_with("/messages") {
                 rewrite_message_list(body)
             } else if base.contains("badge")
@@ -713,9 +713,9 @@ mod platform {
                     && let Ok(val) = serde_json::from_slice::<serde_json::Value>(body)
                     && (val["user"]["email"].is_string() || val["user"]["mfa_enabled"].is_boolean())
                 {
-                    crate::plugin_context::observe(&val["user"]);
+                    crate::plugins::context::observe(&val["user"]);
                 }
-                let result = crate::plugin_events::http_response(
+                let result = crate::plugins::events::http_response(
                     &in_flight.method,
                     &in_flight.path,
                     status,
@@ -723,12 +723,12 @@ mod platform {
                 )
                 .map(|(_, body)| body);
                 if base.contains("badge") || result.is_some() {
-                    crate::loader::log_info(&format!(
+                    crate::phoenix::loader::log_info(&format!(
                         "http: {} {} (status={status}, transformed={}, identity={})",
                         in_flight.method,
                         base,
                         result.is_some(),
-                        !crate::plugin_context::current_user().is_null()
+                        !crate::plugins::context::current_user().is_null()
                     ));
                 }
                 result

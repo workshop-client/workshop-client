@@ -2,9 +2,13 @@
 name = "workshop-clear-urls"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 [lib]
 crate-type = ["cdylib", "rlib"]
 [profile.release]
 opt-level = "z"
 lto = true
 panic = "abort"
+
+[dependencies]
+workshop-sdk = { path = "../../sdk", default-features = false }

@@ -12,7 +12,7 @@ use wasmi::{
 };
 type ImageAliases = BTreeMap<(String, String), String>;
 static IMAGE_ALIASES: LazyLock<Mutex<ImageAliases>> = LazyLock::new(|| Mutex::new(BTreeMap::new()));
-const MAX: usize = 8 * 1024 * 1024;
+use workshop_sdk::{ABI_VERSION, EVENT_CAPACITY as MAX};
 struct State {
     id: String,
     hosts: Vec<String>,
@@ -29,7 +29,7 @@ struct Vm {
 }
 static VMS: LazyLock<Mutex<BTreeMap<String, Arc<Mutex<Vm>>>>> =
     LazyLock::new(|| Mutex::new(BTreeMap::new()));
-fn vm(plugin: &crate::plugins::Plugin) -> Result<Arc<Mutex<Vm>>> {
+fn vm(plugin: &crate::plugins::catalog::Plugin) -> Result<Arc<Mutex<Vm>>> {
     let mut vms = VMS.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(vm) = vms.get(&plugin.id) {
         return Ok(vm.clone());
@@ -99,7 +99,7 @@ fn vm(plugin: &crate::plugins::Plugin) -> Result<Arc<Mutex<Vm>>> {
     if instance
         .get_typed_func::<(), i32>(&store, "workshop_abi_version")?
         .call(&mut store, ())?
-        != 1
+        != ABI_VERSION
     {
         bail!("unsupported ABI");
     }
@@ -117,7 +117,7 @@ fn vm(plugin: &crate::plugins::Plugin) -> Result<Arc<Mutex<Vm>>> {
     vms.insert(plugin.id.clone(), vm.clone());
     Ok(vm)
 }
-pub fn dispatch(plugin: &crate::plugins::Plugin, event: Value) -> Result<Value> {
+pub fn dispatch(plugin: &crate::plugins::catalog::Plugin, event: Value) -> Result<Value> {
     let vm = vm(plugin)?;
     let mut vm = if event["type"] == "tick" {
         vm.try_lock().map_err(|_| anyhow::anyhow!("plugin busy"))?
@@ -195,7 +195,7 @@ fn is_public_https_host(host: &str) -> bool {
 
 fn service(state: &State, request: Value) -> Result<Value> {
     match request["op"].as_str().unwrap_or("") {
-        "image_url" => Ok(json!(crate::plugin_assets::register(
+        "image_url" => Ok(json!(crate::plugins::assets::register(
             &state.id,
             request["url"].as_str().context("image URL missing")?,
             request["format"].as_str().unwrap_or("png"),
@@ -208,7 +208,7 @@ fn service(state: &State, request: Value) -> Result<Value> {
             let target = request["target"].as_str().context("alias target missing")?;
             if !source.starts_with("https://cdn.discordapp.com/badge-icons/")
                 || source.len() > 8192
-                || !crate::plugin_assets::owns(target)
+                || !crate::plugins::assets::owns(target)
             {
                 bail!("invalid prepared image alias");
             }
@@ -223,14 +223,14 @@ fn service(state: &State, request: Value) -> Result<Value> {
             aliases.insert((state.id.clone(), source.to_owned()), target.to_owned());
             Ok(Value::Null)
         }
-        "current_user" => Ok(crate::plugin_context::current_user()),
+        "current_user" => Ok(crate::plugins::context::current_user()),
         "user_info" => {
             let id = request["id"]
                 .as_str()
                 .or_else(|| request["user_id"].as_str())
                 .context("user id missing")?;
             let guild_id = request["guild_id"].as_str();
-            Ok(crate::plugin_context::user_info(id, guild_id))
+            Ok(crate::plugins::context::user_info(id, guild_id))
         }
         "time" => Ok(json!(
             SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs()
@@ -304,7 +304,7 @@ fn service(state: &State, request: Value) -> Result<Value> {
             if !state.hosts.iter().any(|allowed| allowed == host) {
                 bail!("plugin lacks permission for HTTP host");
             }
-            crate::plugin_network::get(&state.id, url)
+            crate::plugins::network::get(&state.id, url)
         }
         "http_get_bytes" => {
             if !state.sync_http {
@@ -325,7 +325,7 @@ fn service(state: &State, request: Value) -> Result<Value> {
             if !allowed {
                 bail!("plugin lacks permission for HTTP host");
             }
-            crate::plugin_network::get_bytes(url)
+            crate::plugins::network::get_bytes(url)
         }
         "http_request" => {
             if !state.sync_http && !state.background {
@@ -370,7 +370,7 @@ fn service(state: &State, request: Value) -> Result<Value> {
             } else {
                 None
             };
-            crate::plugin_network::request(method, url, &headers, body_str)
+            crate::plugins::network::request(method, url, &headers, body_str)
         }
         _ => bail!("unknown host operation"),
     }
@@ -381,7 +381,7 @@ pub fn http_response(method: &str, path: &str, status: u16, body: &[u8]) -> Opti
         && path.split(['?', '#']).next() == Some("/users/@me")
         && (200..300).contains(&status)
     {
-        crate::plugin_context::observe(&value);
+        crate::plugins::context::observe(&value);
     }
     // Phoenix's account popout is a self-profile request, unlike ordinary
     // user popouts. It also works when startup restores a cached session.
@@ -396,7 +396,7 @@ pub fn http_response(method: &str, path: &str, status: u16, body: &[u8]) -> Opti
             .next()
             .is_some_and(|path| path.ends_with("/profile"))
     {
-        crate::plugin_context::observe(&value["user"]);
+        crate::plugins::context::observe(&value["user"]);
     }
     if path.contains("badge") {
         let keys: Vec<_> = value
@@ -405,21 +405,21 @@ pub fn http_response(method: &str, path: &str, status: u16, body: &[u8]) -> Opti
             .unwrap_or_default();
         eprintln!(
             "[workshop] badge response: method={method} path={path} status={status} keys={keys:?} identity_known={}",
-            !crate::plugin_context::current_user().is_null()
+            !crate::plugins::context::current_user().is_null()
         );
     }
     let mut status = status;
     let mut changed = false;
     if (200..300).contains(&status) {
-        crate::plugin_context::observe_users_in_value(&value);
+        crate::plugins::context::observe_users_in_value(&value);
         if crate::commands::inject_command_index(path, &mut value) {
             changed = true;
         }
     }
     let config = crate::settings::config::get();
-    for plugin in crate::plugins::list()
+    for plugin in crate::plugins::catalog::list()
         .iter()
-        .filter(|p| crate::plugins::enabled(p, &config))
+        .filter(|p| crate::plugins::catalog::enabled(p, &config))
     {
         let Ok(result) = dispatch(
             plugin,
@@ -455,9 +455,9 @@ pub fn image(url: &str) -> Option<String> {
         let aliases = IMAGE_ALIASES
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        for plugin in crate::plugins::list()
+        for plugin in crate::plugins::catalog::list()
             .iter()
-            .filter(|plugin| crate::plugins::enabled(plugin, &config))
+            .filter(|plugin| crate::plugins::catalog::enabled(plugin, &config))
         {
             if let Some(target) = aliases.get(&(plugin.id.clone(), url.to_owned())) {
                 return Some(target.clone());
@@ -465,12 +465,12 @@ pub fn image(url: &str) -> Option<String> {
         }
     }
 
-    for plugin in crate::plugins::list()
+    for plugin in crate::plugins::catalog::list()
         .iter()
-        .filter(|p| crate::plugins::enabled(p, &config))
+        .filter(|p| crate::plugins::catalog::enabled(p, &config))
     {
         if let Ok(Value::String(url)) = dispatch(plugin, json!({"type":"image","url":url}))
-            && (url.starts_with("https://") || crate::plugin_assets::owns(&url))
+            && (url.starts_with("https://") || crate::plugins::assets::owns(&url))
             && url.len() <= 8192
         {
             return Some(url);
@@ -484,20 +484,20 @@ pub fn reload(plugin_id: &str) {
         .unwrap_or_else(|e| e.into_inner())
         .remove(plugin_id);
     crate::commands::invalidate_plugin(plugin_id);
-    crate::profile_tabs::invalidate_plugin(plugin_id);
+    crate::profiles::tabs::invalidate_plugin(plugin_id);
 }
-pub fn supports(plugin: &crate::plugins::Plugin) -> bool {
+pub fn supports(plugin: &crate::plugins::catalog::Plugin) -> bool {
     vm(plugin).is_ok()
 }
 pub fn start() {
-    if let Err(error) = crate::plugin_assets::start() {
+    if let Err(error) = crate::plugins::assets::start() {
         eprintln!("[workshop] image service: {error:#}");
     }
     // Initialize metadata before background HTTP work can make a plugin busy.
     let _ = schemas();
     let _ = crate::commands::registered();
-    let _ = crate::profile_tabs::registered();
-    for plugin in crate::plugins::list() {
+    let _ = crate::profiles::tabs::registered();
+    for plugin in crate::plugins::catalog::list() {
         let _ = dispatch(plugin, json!({"type":"initialize"}));
     }
     let _ = std::thread::Builder::new()
@@ -505,9 +505,9 @@ pub fn start() {
         .spawn(|| {
             loop {
                 let config = crate::settings::config::get();
-                for plugin in crate::plugins::list()
+                for plugin in crate::plugins::catalog::list()
                     .iter()
-                    .filter(|p| crate::plugins::enabled(p, &config))
+                    .filter(|p| crate::plugins::catalog::enabled(p, &config))
                 {
                     if let Err(error) = dispatch(plugin, json!({"type":"tick"}))
                         && !plugin.network_hosts.is_empty()
@@ -531,7 +531,7 @@ pub fn schemas() -> &'static [Setting] {
     static SCHEMAS: std::sync::OnceLock<Vec<Setting>> = std::sync::OnceLock::new();
     SCHEMAS.get_or_init(|| {
         let mut settings = Vec::new();
-        for plugin in crate::plugins::list() {
+        for plugin in crate::plugins::catalog::list() {
             if let Ok(Value::Array(schema)) = dispatch(plugin, json!({"type":"settings"})) {
                 for setting in schema.into_iter().take(32) {
                     if let (Some(key), Some(title), Some(description), Some(default)) = (
@@ -563,7 +563,7 @@ pub fn request_cleanup(method: &str, path: &str, body: &[u8]) -> Option<Vec<u8>>
     }
     let mut value: Value = serde_json::from_slice(body).ok()?;
     let mut changed = false;
-    for plugin in crate::plugins::list() {
+    for plugin in crate::plugins::catalog::list() {
         if let Ok(result) = dispatch(
             plugin,
             json!({"type":"http_request_cleanup","method":method,"path":path,"body":value}),

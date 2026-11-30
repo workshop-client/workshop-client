@@ -42,7 +42,7 @@ struct ReviewDbLogin {
     open: bool,
     pending: bool,
     token: String,
-    notice: Option<crate::profile_tabs::TabNotice>,
+    notice: Option<crate::profiles::tabs::TabNotice>,
 }
 
 static REVIEWDB: Mutex<ReviewDbLogin> = Mutex::new(ReviewDbLogin {
@@ -206,10 +206,10 @@ fn exchange_reviewdb_code(code: &str, account: &str) -> Result<()> {
         .filter(|token| !token.is_empty())
         .context("ReviewDB did not return a session")?;
     anyhow::ensure!(
-        crate::plugin_context::current_user()["id"] == account,
+        crate::plugins::context::current_user()["id"] == account,
         "The active Discord account changed"
     );
-    let view = crate::profile_tabs::run_action(
+    let view = crate::profiles::tabs::run_action(
         "reviewdb",
         "reviews",
         "",
@@ -221,7 +221,7 @@ fn exchange_reviewdb_code(code: &str, account: &str) -> Result<()> {
         !view.auth_required && view.notice.as_ref().is_some_and(|notice| !notice.error),
         "Could not verify the ReviewDB session"
     );
-    crate::profile_tabs::invalidate_plugin("reviewdb");
+    crate::profiles::tabs::invalidate_plugin("reviewdb");
     Ok(())
 }
 
@@ -234,9 +234,9 @@ fn open_reviewdb_consent(app: *mut c_void) {
     login.notice = None;
     drop(login);
 
-    crate::commands_desktop::spawn_background_and_notify(app, widgets::notify_settings, || {
+    crate::commands::desktop::spawn_background_and_notify(app, widgets::notify_settings, || {
         let result = (|| -> Result<()> {
-            let current = crate::plugin_context::current_user();
+            let current = crate::plugins::context::current_user();
             let account = current["id"]
                 .as_str()
                 .filter(|id| !id.is_empty())
@@ -246,7 +246,7 @@ fn open_reviewdb_consent(app: *mut c_void) {
         })();
         let mut login = REVIEWDB.lock().unwrap_or_else(|e| e.into_inner());
         login.pending = false;
-        login.notice = Some(crate::profile_tabs::TabNotice {
+        login.notice = Some(crate::profiles::tabs::TabNotice {
             text: match &result {
                 Ok(()) => "Signed in to ReviewDB.".into(),
                 Err(error) => format!("Could not sign in to ReviewDB. {error}."),
@@ -274,11 +274,11 @@ fn connect_reviewdb(app: *mut c_void) {
         std::mem::take(&mut login.token)
     };
     widgets::clear_text_input(widgets::REVIEWDB_SETTINGS_SLOT);
-    crate::commands_desktop::spawn_background_and_notify(
+    crate::commands::desktop::spawn_background_and_notify(
         app,
         widgets::notify_settings,
         move || {
-            let result = crate::profile_tabs::run_action(
+            let result = crate::profiles::tabs::run_action(
                 "reviewdb",
                 "reviews",
                 "",
@@ -293,11 +293,11 @@ fn connect_reviewdb(app: *mut c_void) {
                         && view.notice.as_ref().is_some_and(|notice| !notice.error)
                     {
                         login.open = false;
-                        crate::profile_tabs::invalidate_plugin("reviewdb");
+                        crate::profiles::tabs::invalidate_plugin("reviewdb");
                     }
                     view.notice
                 }
-                Err(_) => Some(crate::profile_tabs::TabNotice {
+                Err(_) => Some(crate::profiles::tabs::TabNotice {
                     text: "Could not connect to ReviewDB. Try again.".into(),
                     error: true,
                 }),
@@ -419,7 +419,7 @@ pub(crate) fn on_button(action: u64, app: *mut c_void) {
         2 => {
             let _ = config::set_all_plugins(true);
         }
-        3 => crate::plugin_registry::refresh(),
+        3 => crate::plugins::registry::refresh(),
         4 => {
             let _ = std::process::Command::new("xdg-open")
                 .arg("https://github.com/workshop-client/workshop-client")
@@ -437,7 +437,7 @@ pub(crate) fn on_button(action: u64, app: *mut c_void) {
                 .selected_plugin = None;
         }
         1000..=1999 => {
-            crate::plugin_registry::ensure_loaded();
+            crate::plugins::registry::ensure_loaded();
             UI_STATE
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -453,10 +453,10 @@ pub(crate) fn on_button(action: u64, app: *mut c_void) {
             let rel = action - 100_000;
             let plugin_idx = (rel / 1000) as usize;
             let ver_idx = (rel % 1000) as usize;
-            if let Some(plugin) = crate::plugins::list().get(plugin_idx) {
-                let versions = crate::plugin_registry::versions_for(&plugin.id, &plugin.version);
+            if let Some(plugin) = crate::plugins::catalog::list().get(plugin_idx) {
+                let versions = crate::plugins::registry::versions_for(&plugin.id, &plugin.version);
                 if let Some(target) = versions.into_iter().nth(ver_idx) {
-                    crate::plugin_registry::switch_version(&plugin.id, &plugin.version, target);
+                    crate::plugins::registry::switch_version(&plugin.id, &plugin.version, target);
                 }
             }
         }
@@ -535,7 +535,7 @@ fn custom(page: u8) -> bool {
 /// Install before Phoenix main. Strict build identity remains required while
 /// Workshop's extra page IDs and native ABI are experimental.
 pub fn install() -> Result<()> {
-    crate::access::supported_build()?;
+    crate::phoenix::access::supported_build()?;
     let image = unsafe { Image::loaded() }
         .into_iter()
         .find(|image| image.file_name() == "discord-phoenix")
@@ -916,11 +916,11 @@ fn render(page: u8, out: *mut Any, window: *mut c_void, cx: *mut c_void) {
     let config = config::get();
     let mut root = widgets::stack();
     if page == WORKSHOP {
-        crate::plugin_registry::ensure_loaded();
-        let plugins = crate::plugins::list();
+        crate::plugins::registry::ensure_loaded();
+        let plugins = crate::plugins::catalog::list();
         let enabled_count = plugins
             .iter()
-            .filter(|plugin| crate::plugins::enabled(plugin, &config))
+            .filter(|plugin| crate::plugins::catalog::enabled(plugin, &config))
             .count();
 
         // Nitro / Equicord inspired hero banner
@@ -953,14 +953,14 @@ fn render(page: u8, out: *mut Any, window: *mut c_void, cx: *mut c_void) {
         root = widgets::push(root, hero);
 
         // Secondary info/status banner (Equicord contributor/info card style)
-        let registry_summary = match crate::plugin_registry::state() {
-            crate::plugin_registry::CatalogState::Idle
-            | crate::plugin_registry::CatalogState::Loading => "Loading catalog…".to_owned(),
-            crate::plugin_registry::CatalogState::Ready(index) => {
+        let registry_summary = match crate::plugins::registry::state() {
+            crate::plugins::registry::CatalogState::Idle
+            | crate::plugins::registry::CatalogState::Loading => "Loading catalog…".to_owned(),
+            crate::plugins::registry::CatalogState::Ready(index) => {
                 let versions: usize = index.plugins.iter().map(|p| p.versions.len()).sum();
                 format!("{} package(s), {versions} version(s)", index.plugins.len())
             }
-            crate::plugin_registry::CatalogState::Error => "Offline (bundled)".to_owned(),
+            crate::plugins::registry::CatalogState::Error => "Offline (bundled)".to_owned(),
         };
         let mut info = widgets::accent_banner();
         info = widgets::push(
@@ -1025,13 +1025,13 @@ fn render(page: u8, out: *mut Any, window: *mut c_void, cx: *mut c_void) {
         }
         root = widgets::push(root, settings_card);
     } else {
-        crate::plugin_registry::ensure_loaded();
+        crate::plugins::registry::ensure_loaded();
         let (filter, selected) = {
             let ui = UI_STATE.lock().unwrap_or_else(|e| e.into_inner());
             (ui.filter, ui.selected_plugin)
         };
         if let Some((plugin_idx, tab)) = selected
-            && let Some(plugin) = crate::plugins::list().get(plugin_idx)
+            && let Some(plugin) = crate::plugins::catalog::list().get(plugin_idx)
         {
             root = render_plugin_detail(root, &config, plugin_idx, plugin, tab, window, cx);
         } else {
@@ -1051,10 +1051,10 @@ fn render_plugin_grid(
     window: *mut c_void,
     cx: *mut c_void,
 ) -> widgets::Div {
-    let plugins = crate::plugins::list();
+    let plugins = crate::plugins::catalog::list();
     let enabled_count = plugins
         .iter()
-        .filter(|plugin| crate::plugins::enabled(plugin, config))
+        .filter(|plugin| crate::plugins::catalog::enabled(plugin, config))
         .count();
 
     // Top Plugin Management card with Disable/Enable All Plugins button
@@ -1140,7 +1140,7 @@ fn render_plugin_grid(
     }
 
     let query_lower = search_query.to_lowercase();
-    let visible: Vec<(usize, &crate::plugins::Plugin)> = plugins
+    let visible: Vec<(usize, &crate::plugins::catalog::Plugin)> = plugins
         .iter()
         .enumerate()
         .filter(|(_, plugin)| {
@@ -1189,8 +1189,8 @@ fn render_plugin_grid(
             .copied()
             .unwrap_or(true);
         let active_ver = plugin.active_version();
-        let versions = crate::plugin_registry::versions_for(&plugin.id, &plugin.version);
-        let has_settings = crate::plugin_events::schemas()
+        let versions = crate::plugins::registry::versions_for(&plugin.id, &plugin.version);
+        let has_settings = crate::plugins::events::schemas()
             .iter()
             .any(|s| s.plugin_id == plugin.id);
         let ver_meta = format!(
@@ -1249,7 +1249,7 @@ fn render_plugin_detail(
     mut root: widgets::Div,
     config: &config::Config,
     index: usize,
-    plugin: &crate::plugins::Plugin,
+    plugin: &crate::plugins::catalog::Plugin,
     tab: DetailTab,
     window: *mut c_void,
     cx: *mut c_void,
@@ -1260,7 +1260,7 @@ fn render_plugin_detail(
         .get(&plugin.id)
         .copied()
         .unwrap_or(true);
-    let has_settings = crate::plugin_events::schemas()
+    let has_settings = crate::plugins::events::schemas()
         .iter()
         .any(|s| s.plugin_id == plugin.id);
 
@@ -1330,7 +1330,7 @@ fn render_plugin_detail(
                 100 + index as u64,
             ),
         );
-        for (setting_index, setting) in crate::plugin_events::schemas()
+        for (setting_index, setting) in crate::plugins::events::schemas()
             .iter()
             .enumerate()
             .filter(|(_, setting)| setting.plugin_id == plugin.id)
@@ -1357,7 +1357,7 @@ fn render_plugin_detail(
 
     // Versions view (upgrade / downgrade)
     let mut versions_card = widgets::panel();
-    let subtitle = crate::plugin_registry::status().unwrap_or_else(|| {
+    let subtitle = crate::plugins::registry::status().unwrap_or_else(|| {
         format!(
             "{} — currently running v{active_ver}. Select any published version to switch or downgrade.",
             plugin.name
@@ -1365,7 +1365,7 @@ fn render_plugin_detail(
     });
     versions_card = widgets::push(versions_card, widgets::text("Plugin Versions", &subtitle));
 
-    let versions = crate::plugin_registry::versions_for(&plugin.id, &plugin.version);
+    let versions = crate::plugins::registry::versions_for(&plugin.id, &plugin.version);
     for (ver_idx, ver) in versions.iter().enumerate() {
         let is_active = ver.version == active_ver;
         let mut label = format!("v{}", ver.version);

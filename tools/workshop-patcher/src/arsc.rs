@@ -1,4 +1,4 @@
-// Adapted from the MIT-licensed Sunbird patcher at 8559cbe. See NOTICE.md.
+// Adapted from the MIT-licensed Sunbird patcher at 8559cbe.
 //! Merges config splits' `resources.arsc` (density, language) into base's, so
 //! one APK carries every resource. Split type chunks go next to base's chunks
 //! of the same type id, with their string values re-pointed into base's global

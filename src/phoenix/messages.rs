@@ -10,7 +10,7 @@ static READY: OnceLock<GatewayHandler> = OnceLock::new();
 static UPDATE: OnceLock<GatewayHandler> = OnceLock::new();
 pub fn install() -> anyhow::Result<()> {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    crate::access::supported_build()?;
+    crate::phoenix::access::supported_build()?;
     let target_image = if cfg!(target_os = "android") {
         "liblibdiscord_wasm_host.so"
     } else {
@@ -109,12 +109,12 @@ unsafe fn receive(
 }
 
 pub(crate) fn rewrite_json(event: crate::MessageEvent, bytes: &[u8]) -> Option<String> {
-    rewrite_json_using(bytes, |text| crate::plugins::transform(event, text))
+    rewrite_json_using(bytes, |text| crate::plugins::catalog::transform(event, text))
 }
 
 fn rewrite_json_using(bytes: &[u8], transform: impl FnOnce(&str) -> String) -> Option<String> {
     let mut message: serde_json::Value = serde_json::from_slice(bytes).ok()?;
-    crate::plugin_context::observe_users_in_value(&message);
+    crate::plugins::context::observe_users_in_value(&message);
     let content = message.get("content")?.as_str()?;
     let cleaned = transform(content);
     if cleaned == content {
@@ -138,8 +138,8 @@ unsafe extern "C" fn ready(
             event.data.ptr,
             event.data.len,
         )) {
-            crate::plugin_context::observe(&value["user"]);
-            crate::plugin_context::observe_users_in_value(&value);
+            crate::plugins::context::observe(&value["user"]);
+            crate::plugins::context::observe_users_in_value(&value);
         }
     });
     unsafe { READY.get().unwrap()(store, event, cx) }

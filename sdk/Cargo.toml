@@ -1,0 +1,14 @@
+[package]
+name = "workshop-sdk"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Rust SDK for Workshop Client WebAssembly plugins"
+repository = "https://github.com/workshop-client/workshop-client"
+
+[features]
+default = ["json"]
+json = ["dep:serde_json"]
+
+[dependencies]
+serde_json = { version = "1", optional = true }

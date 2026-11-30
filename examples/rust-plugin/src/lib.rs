@@ -1,14 +1,28 @@
-#[link(wasm_import_module = "workshop")]
-unsafe extern "C" {
-    fn log(ptr: *const u8, len: usize) -> i32;
-}
+use workshop_sdk::{
+    host,
+    serde_json::{Value, json},
+};
 
-#[unsafe(no_mangle)]
-pub extern "C" fn workshop_abi_version() -> i32 { 1 }
+workshop_sdk::event_plugin!(handle);
 
-#[unsafe(no_mangle)]
-pub extern "C" fn workshop_start() {
-    let message = "Hello from a Rust Workshop plugin!";
-    // SAFETY: the host copies these valid UTF-8 bytes during this call.
-    unsafe { log(message.as_ptr(), message.len()); }
+fn handle(event: Value) -> Value {
+    match event["type"].as_str() {
+        Some("settings") => json!([{
+            "key": "enabled",
+            "title": "Enable greeting",
+            "description": "Allow this plugin to store a greeting when it starts.",
+            "default": true
+        }]),
+        Some("initialize") => {
+            let enabled = host::settings()
+                .ok()
+                .and_then(|settings| settings.get("enabled").copied())
+                .unwrap_or(true);
+            if enabled {
+                let _ = host::storage_set("greeting", json!("Hello from Workshop!"));
+            }
+            Value::Null
+        }
+        _ => Value::Null,
+    }
 }

@@ -54,9 +54,9 @@ jobs:
 
       - name: Build all plugins from source (wasm32-unknown-unknown)
         run: |
-          for manifest in plugins/*/Cargo.toml; do
+          for manifest in plugins/*/Cargo.toml examples/rust-plugin/Cargo.toml; do
             echo "==> Building $manifest"
-            cargo build --manifest-path "$manifest" --target wasm32-unknown-unknown --release
+            cargo build --locked --manifest-path "$manifest" --target wasm32-unknown-unknown --release
           done
 
       - name: Run Clippy on workshop-client

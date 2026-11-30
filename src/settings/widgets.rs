@@ -584,7 +584,7 @@ pub fn reviewer_avatar(id: &str, author: &str, author_id: &str, url: &str) -> Di
     } else if author_id.is_empty() {
         return review_initial(author);
     } else {
-        crate::plugin_context::default_avatar_url(author_id, None)
+        crate::plugins::context::default_avatar_url(author_id, None)
     };
     let url = intern(&url);
     let id = intern(id);
@@ -786,7 +786,7 @@ unsafe fn click_listener(
             return;
         }
         let action = data as usize as u64 - 1;
-        crate::profile_desktop::on_button(action, app.cast());
+        crate::profiles::desktop::on_button(action, app.cast());
         notify_profile(app.cast());
     });
 }
@@ -1082,7 +1082,7 @@ unsafe extern "C" fn profile_button_clicked(
         return;
     }
     let _ = std::panic::catch_unwind(|| {
-        crate::profile_desktop::on_button(unsafe { *data }, app);
+        crate::profiles::desktop::on_button(unsafe { *data }, app);
         notify_profile(app);
     });
 }
@@ -1163,12 +1163,12 @@ unsafe extern "C" fn on_input_event(
     let _ = std::panic::catch_unwind(|| {
         if slot == 0 || slot == REVIEWDB_SETTINGS_SLOT {
             notify_settings(app);
-        } else if slot == crate::profile_desktop::INPUT_SLOT_COMMENT
+        } else if slot == crate::profiles::desktop::INPUT_SLOT_COMMENT
             && !event_data.is_null()
             // This Phoenix build emits variants 0 and 1 for field confirmation.
             && unsafe { event_data.cast::<u8>().read() } < 2
         {
-            crate::profile_desktop::submit_review(app);
+            crate::profiles::desktop::submit_review(app);
         } else {
             notify_profile(app);
         }
@@ -1502,7 +1502,7 @@ pub fn text_input_slot(
                 p.add(4).cast::<u32>().read_unaligned(),
             )
         };
-        if slot == crate::profile_desktop::INPUT_SLOT_COMMENT {
+        if slot == crate::profiles::desktop::INPUT_SLOT_COMMENT {
             // The pinned FieldState stores its two placeholder strings at these offsets.
             let entity_map = unsafe { app.cast::<u8>().add(0x28) };
             let field = extra_fn!(
@@ -1547,7 +1547,7 @@ pub fn text_input_slot(
             .write_unaligned((u64::from(1.0f32.to_bits()) << 32) | 2);
     }
 
-    if slot == crate::profile_desktop::INPUT_SLOT_COMMENT {
+    if slot == crate::profiles::desktop::INPUT_SLOT_COMMENT {
         let mut input = TextInput::new();
         extra_fn!(
             text_input_new,
