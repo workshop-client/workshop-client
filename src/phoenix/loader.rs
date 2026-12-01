@@ -1,4 +1,4 @@
-//! Native process attachment for Linux (`LD_PRELOAD`) and Android (`DT_NEEDED`).
+//! Native process attachment for Linux (`LD_PRELOAD`) and Android (`System.loadLibrary`).
 #[cfg(target_os = "android")]
 mod platform {
     use std::ffi::{CString, c_char, c_int};

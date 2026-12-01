@@ -159,6 +159,20 @@ fn main() -> Result<()> {
     let mut seen = HashSet::new();
     let mut buf = Vec::new();
 
+    if let Some(loader_path) = &args.loader {
+        let file_name = loader_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .context("invalid loader filename")?;
+        let target = format!("lib/arm64-v8a/{file_name}");
+        let loader_bytes = fs::read(loader_path)
+            .with_context(|| format!("reading loader {}", loader_path.display()))?;
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        writer.start_file(&target, options.with_alignment(16384))?;
+        writer.write_all(&loader_bytes)?;
+        seen.insert(target);
+    }
+
     if let Some(resources) = merged_resources {
         let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
         writer.start_file(RESOURCE_TABLE, options.with_alignment(4))?;
@@ -208,22 +222,6 @@ fn main() -> Result<()> {
                 .with_alignment(alignment);
             writer.start_file(&name, options)?;
             writer.write_all(&buf)?;
-        }
-    }
-
-    if let Some(loader_path) = &args.loader {
-        let file_name = loader_path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .context("invalid loader filename")?;
-        let target = format!("lib/arm64-v8a/{file_name}");
-        if seen.insert(target.clone()) {
-            let loader_bytes = fs::read(loader_path)
-                .with_context(|| format!("reading loader {}", loader_path.display()))?;
-            let options =
-                SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-            writer.start_file(&target, options.with_alignment(16384))?;
-            writer.write_all(&loader_bytes)?;
         }
     }
 
