@@ -1,0 +1,46 @@
+src/launcher/linux.rs
+  s_e5e16b0fe3df06::t_18672fdef2c0e5 1-99
+src/plugins/assets.rs
+  s_e5e16b0fe3df06::t_18672fdef2c0e5 43-44,111
+  s_e5e16b0fe3df06::t_dc4eac545451ce 190-207,260-277,279-313,330,332-333,343-344,357-358
+src/settings/config.rs
+  s_e5e16b0fe3df06::t_18672fdef2c0e5 45-62,64,66-68,74-78,80-92,97,101,103
+  s_e5e16b0fe3df06::t_b7590325a45d26 63,65
+src/plugins/events.rs
+  s_e5e16b0fe3df06::t_373fbf8d6c4b33 274-282
+src/plugins/context.rs
+  s_e5e16b0fe3df06::t_18672fdef2c0e5 72-76
+Cargo.toml
+  s_e5e16b0fe3df06::t_18672fdef2c0e5 30-36
+examples/settings_probe.rs
+  s_e5e16b0fe3df06::t_18672fdef2c0e5 1,3,56-59
+  s_e5e16b0fe3df06::t_6af8693939164c 60
+src/lib.rs
+  s_e5e16b0fe3df06::t_18672fdef2c0e5 4-7
+src/main.rs
+  s_e5e16b0fe3df06::t_18672fdef2c0e5 1-20,25-30,70,72,74,88,94-96,98,100-101
+.github/workflows/pr-check.yml
+  s_e5e16b0fe3df06::t_f5452a1289e363 64-96
+Cargo.lock
+  s_e5e16b0fe3df06::t_ef8e8cee3c1698 33-38,72-83,242-247,356-364,458-463,469
+README.md
+  s_e5e16b0fe3df06::t_5abaa39a8e29b7 4,6,51-67
+build.rs
+  s_e5e16b0fe3df06::t_d638de43b86979 20-21,55-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "64a7304f5b8ba2f93424906a40130efae0b5c821",
+  "prompts": {},
+  "sessions": {
+    "s_e5e16b0fe3df06": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22f17-511e-7ae3-9bfe-daf7349a329b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Wolfkid200444 <32025746+Wolfkid200444@users.noreply.github.com>"
+    }
+  }
+}
