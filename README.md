@@ -57,6 +57,7 @@ Workshop Client can be built and patched into a standalone Android APK (`com.dis
 - **Rust `aarch64-linux-android` target** (installed in `.local/rustup` / `.local/cargo`, or via `rustup target add aarch64-linux-android`)
 - **Android NDK r27d** extracted at `.local/android-ndk/android-ndk-r27d`
 - **Android SDK tools** on `PATH`: `aapt`, `apksigner`, and `adb`
+- **APK startup patching tools** on `PATH`: Apktool 2.12.1, Python 3, `zip`, and `unzip`
 - **Discord Phoenix Android split APKs** (`base.apk`, `config.arm64_v8a.apk`, `config.xxhdpi.apk`, `config.en.apk`) in `.local/apks/357200` (or set `WORKSHOP_ANDROID_APKS`)
 
 ### Build & Install via ADB
@@ -74,6 +75,10 @@ Enable **USB Debugging** on your Android device, connect it via USB, and verify 
 # Build, sign, and install com.discord.workshop over ADB
 ./scripts/build-android.sh --install
 ```
+
+The standalone build selects Phoenix at startup regardless of the saved client
+preference and loads the freshly built Workshop library when Phoenix starts.
+The startup patch targets Android build `357200`.
 
 ### Install Workshop splits
 

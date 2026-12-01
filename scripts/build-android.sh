@@ -90,6 +90,13 @@ if [ "$INSTALL_SPLITS" -eq 1 ]; then
   exit 0
 fi
 
+for tool in apktool python3 zip unzip; do
+  if ! command -v "$tool" >/dev/null; then
+    echo "Missing $tool. Add it to PATH to patch Android startup." >&2
+    exit 1
+  fi
+done
+
 export RUSTUP_HOME="$PWD/.local/rustup"
 export CARGO_HOME="$PWD/.local/cargo"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK/aarch64-linux-android28-clang"
@@ -105,24 +112,43 @@ if [ -z "${WORKSHOP_PATCHER:-}" ]; then
 fi
 
 mkdir -p "$PWD/target/android"
+work_dir=$(mktemp -d)
+trap 'rm -rf -- "$work_dir"' EXIT
+loader="$PWD/target/aarch64-linux-android/dist/libworkshop_client.so"
+echo "==> Making Phoenix the startup client and adding the Workshop load call..."
+apktool d -r -o "$work_dir/decoded" "$APKS_DIR/base.apk"
+python3 scripts/patch-android-startup.py "$work_dir/decoded"
+apktool b -na "$work_dir/decoded"
+patched_dex="$work_dir/decoded/build/apk/classes.dex"
+cp "$APKS_DIR/base.apk" "$work_dir/base.apk"
+zip -q -j "$work_dir/base.apk" "$patched_dex"
+
 echo "==> Patching & merging split APKs as com.discord.workshop..."
 "$PATCHER" \
   --merge \
   --package com.discord.workshop \
   --label "Workshop Client" \
-  --loader "$PWD/target/aarch64-linux-android/dist/libworkshop_client.so" \
+  --loader "$loader" \
   --out "$TMP_APK" \
-  "$APKS_DIR/base.apk" \
+  "$work_dir/base.apk" \
   "$APKS_DIR/config.arm64_v8a.apk" \
   "$APKS_DIR/config.xxhdpi.apk" \
   "$APKS_DIR/config.en.apk"
+
+if ! unzip -p "$TMP_APK" classes.dex | cmp -s "$patched_dex" -; then
+  echo "The merged APK is missing the patched Phoenix startup code." >&2
+  exit 1
+fi
+if ! unzip -p "$TMP_APK" lib/arm64-v8a/libworkshop_client.so | cmp -s "$loader" -; then
+  echo "The merged APK is missing the freshly built Workshop loader." >&2
+  exit 1
+fi
 
 package_info=$(aapt dump badging "$TMP_APK")
 case "$package_info" in
   "package: name='com.discord.workshop' "*) ;;
   *)
-    echo "Expected package com.discord.workshop. The bundled packager preserves the input package ID." >&2
-    echo "Use Workshop-prepared APK inputs. Keep your existing Discord installation." >&2
+    echo "Expected package com.discord.workshop from the APK patcher." >&2
     exit 1
     ;;
 esac
