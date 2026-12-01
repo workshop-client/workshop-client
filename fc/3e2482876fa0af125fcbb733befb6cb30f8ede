@@ -1,0 +1,19 @@
+src/settings/widgets.rs
+  s_6d2a9d5965e5b2::t_c2117081e57177 991-997
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fc3e2482876fa0af125fcbb733befb6cb30f8ede",
+  "prompts": {},
+  "sessions": {
+    "s_6d2a9d5965e5b2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22ed0-80e1-7562-b157-9bb49c35cced",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Wolfkid200444 <32025746+Wolfkid200444@users.noreply.github.com>"
+    }
+  }
+}
