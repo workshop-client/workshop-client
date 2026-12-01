@@ -69,7 +69,11 @@ fn phoenix_data_dir() -> Option<PathBuf> {
     {
         Some(crate::settings::config::app_dir())
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "windows")]
+    {
+        None
+    }
+    #[cfg(not(any(target_os = "android", target_os = "windows")))]
     {
         std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)

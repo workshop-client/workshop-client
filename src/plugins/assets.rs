@@ -40,7 +40,8 @@ pub fn start() -> Result<()> {
     {
         let listener = TcpListener::bind(("127.0.0.1", 0))?;
         let mut random = [0; 16];
-        std::fs::File::open("/dev/urandom")?.read_exact(&mut random)?;
+        getrandom::fill(&mut random)
+            .map_err(|err| anyhow::anyhow!("generating asset token: {err}"))?;
         let token = random.iter().map(|byte| format!("{byte:02x}")).collect();
         SERVER
             .set(Server {
@@ -107,12 +108,7 @@ pub fn register(
         let mut hash = std::collections::hash_map::DefaultHasher::new();
         (3u8, id, url, format, width, height).hash(&mut hash);
         let key = format!("{:016x}.{format}", hash.finish());
-        let base = std::env::var_os("XDG_CACHE_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cache")
-            })
-            .join("workshop-client/images");
+        let base = crate::settings::config::cache_dir().join("images");
         let mut assets = server.assets.lock().unwrap_or_else(|e| e.into_inner());
         if assets.len() >= 4096 && !assets.contains_key(&key) {
             bail!("image registry full");
@@ -192,6 +188,24 @@ fn public(ip: IpAddr) -> bool {
     }
 }
 #[cfg(not(target_os = "android"))]
+fn run_converter(command: &mut std::process::Command) -> Result<std::process::ExitStatus> {
+    use std::{process::Stdio, time::Instant};
+
+    let mut child = command.stdin(Stdio::null()).stdout(Stdio::null()).spawn()?;
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            return Ok(child.wait()?);
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+#[cfg(not(target_os = "android"))]
 fn convert(asset: &Asset) -> Result<Vec<u8>> {
     let _guard = asset.lock.lock().unwrap_or_else(|e| e.into_inner());
     if let Ok(bytes) = std::fs::read(&asset.path)
@@ -243,29 +257,60 @@ fn convert(asset: &Asset) -> Result<Vec<u8>> {
         let conversion = if asset.format == "mp4" {
             // FFmpeg cannot reliably decode animated WebP. ImageMagick expands
             // its frames first and preserves their delays in an intermediate GIF.
-            let frames = std::process::Command::new("timeout")
-                .args([
-                    "15", "magick", "-limit", "memory", "64MiB", "-limit", "disk", "64MiB",
-                    "-limit", "area", "4MP",
-                ])
-                .arg(format!("{}[0-119]", input.display()))
-                .args([
-                    "-coalesce",
-                    "-resize",
-                    &format!("{}x{}>", asset.width, asset.height),
-                    "-layers",
-                    "Optimize",
-                ])
-                .arg(&animation_input)
-                .output()?;
-            if !frames.status.success() {
-                bail!(
-                    "animation frame conversion failed: {}",
-                    String::from_utf8_lossy(&frames.stderr)
-                );
+            let frames = run_converter(
+                std::process::Command::new("magick")
+                    .args([
+                        "-limit", "memory", "64MiB", "-limit", "disk", "64MiB", "-limit", "area",
+                        "4MP",
+                    ])
+                    .arg(format!("{}[0-119]", input.display()))
+                    .args([
+                        "-coalesce",
+                        "-resize",
+                        &format!("{}x{}>", asset.width, asset.height),
+                        "-layers",
+                        "Optimize",
+                    ])
+                    .arg(&animation_input),
+            )?;
+            if !frames.success() {
+                bail!("animation frame conversion failed");
             }
-            std::process::Command::new("timeout").args(["15","ffmpeg","-v","error","-nostdin","-threads","1","-filter_threads","1","-i"]).arg(&animation_input)
-                .args(["-an","-vf",&format!("scale={}:{}:force_original_aspect_ratio=decrease,pad={}:{}:(ow-iw)/2:(oh-ih)/2:color=0x202024,format=yuv420p",asset.width,asset.height,asset.width,asset.height),"-t","12","-frames:v","120","-c:v","libx264","-preset","veryfast","-movflags","+faststart","-y"]).arg(&output).output()?
+            let filter = format!(
+                "scale={}:{}:force_original_aspect_ratio=decrease,pad={}:{}:(ow-iw)/2:(oh-ih)/2:color=0x202024,format=yuv420p",
+                asset.width, asset.height, asset.width, asset.height
+            );
+            run_converter(
+                std::process::Command::new("ffmpeg")
+                    .args([
+                        "-v",
+                        "error",
+                        "-nostdin",
+                        "-threads",
+                        "1",
+                        "-filter_threads",
+                        "1",
+                        "-i",
+                    ])
+                    .arg(&animation_input)
+                    .args([
+                        "-an",
+                        "-vf",
+                        &filter,
+                        "-t",
+                        "12",
+                        "-frames:v",
+                        "120",
+                        "-c:v",
+                        "libx264",
+                        "-preset",
+                        "veryfast",
+                        "-movflags",
+                        "+faststart",
+                        "-y",
+                    ])
+                    .arg(&output),
+            )?
         } else {
             let mut result = None;
             // Keep animations when possible, reducing output resolution before
@@ -282,10 +327,10 @@ fn convert(asset: &Asset) -> Result<Vec<u8>> {
                     input.display(),
                     if animated { "[0-119]" } else { "[0]" }
                 );
-                let mut command = std::process::Command::new("timeout");
+                let mut command = std::process::Command::new("magick");
                 command.args([
-                    "15", "magick", "-limit", "memory", "64MiB", "-limit", "disk", "256MiB",
-                    "-limit", "area", "4MP",
+                    "-limit", "memory", "64MiB", "-limit", "disk", "256MiB", "-limit", "area",
+                    "4MP",
                 ]);
                 command.arg(source);
                 if animated {
@@ -295,8 +340,8 @@ fn convert(asset: &Asset) -> Result<Vec<u8>> {
                 if asset.format == "gif" {
                     command.args(["-colors", "128", "-layers", "Optimize"]);
                 }
-                let conversion = command.arg(&output).output()?;
-                let fits = conversion.status.success()
+                let conversion = run_converter(command.arg(&output))?;
+                let fits = conversion.success()
                     && std::fs::metadata(&output)
                         .is_ok_and(|metadata| metadata.len() > 0 && metadata.len() <= 1024 * 1024);
                 result = Some(conversion);
@@ -309,11 +354,8 @@ fn convert(asset: &Asset) -> Result<Vec<u8>> {
             }
             result.context("image conversion attempt missing")?
         };
-        if !conversion.status.success() {
-            bail!(
-                "image conversion failed: {}",
-                String::from_utf8_lossy(&conversion.stderr)
-            );
+        if !conversion.success() {
+            bail!("image conversion failed");
         }
         let bytes = std::fs::read(&output)?;
         if bytes.is_empty() || bytes.len() > 1024 * 1024 {

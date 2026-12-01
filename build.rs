@@ -17,7 +17,8 @@ fn main() {
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let wasm_target_dir = out_dir.join("wasm-target");
 
-    let local_cargo = manifest_dir.join(".local/cargo/bin/cargo");
+    let local_cargo =
+        manifest_dir.join(format!(".local/cargo/bin/cargo{}", env::consts::EXE_SUFFIX));
     let use_local = local_cargo.is_file() && env::var_os("WORKSHOP_USE_SYSTEM_CARGO").is_none();
 
     println!("cargo:rerun-if-env-changed=WORKSHOP_USE_SYSTEM_CARGO");
@@ -51,7 +52,10 @@ fn main() {
             let mut c = Command::new(&local_cargo);
             c.env("RUSTUP_HOME", manifest_dir.join(".local/rustup"));
             c.env("CARGO_HOME", manifest_dir.join(".local/cargo"));
-            c.env("RUSTC", manifest_dir.join(".local/cargo/bin/rustc"));
+            c.env(
+                "RUSTC",
+                manifest_dir.join(format!(".local/cargo/bin/rustc{}", env::consts::EXE_SUFFIX)),
+            );
             c.env_remove("RUSTC_WRAPPER");
             c.env_remove("RUSTC_WORKSPACE_WRAPPER");
             c

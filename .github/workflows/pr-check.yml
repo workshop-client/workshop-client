@@ -61,3 +61,36 @@ jobs:
 
       - name: Run Clippy on workshop-client
         run: cargo clippy --all-targets -- -D warnings
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain with wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
+
+      - name: Run Clippy on the standalone host
+        # Native Phoenix adapters supply callers for shared code on Linux and Android.
+        run: cargo clippy --locked --all-targets -- -D warnings -A dead_code
+
+      - name: Build and test
+        run: |
+          cargo build --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked
+
+      - name: Run a WASM plugin and dispatch a bundled event
+        run: |
+          $exe = '.\target\debug\workshop-client.exe'
+          $output = & $exe run-plugin examples/hello/plugin.wat
+          if ($LASTEXITCODE -ne 0 -or $output -notmatch 'Hello from Workshop WASM!') {
+            throw "Unexpected WASM plugin output: $output"
+          }
+          $event = & $exe plugin-event global-badges '{}'
+          if ($LASTEXITCODE -ne 0 -or $event -ne 'null') {
+            throw "Unexpected bundled plugin response: $event"
+          }

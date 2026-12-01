@@ -271,12 +271,15 @@ fn service(state: &State, request: Value) -> Result<Value> {
                 }
                 std::fs::create_dir_all(path.parent().unwrap())?;
                 let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-                use std::{io::Write, os::unix::fs::OpenOptionsExt};
-                let mut file = std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .mode(0o600)
-                    .open(&tmp)?;
+                use std::io::Write;
+                let mut options = std::fs::OpenOptions::new();
+                options.write(true).create_new(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    options.mode(0o600);
+                }
+                let mut file = options.open(&tmp)?;
                 let write_result = file.write_all(&bytes);
                 drop(file);
                 if let Err(error) = write_result {
