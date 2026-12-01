@@ -1,0 +1,28 @@
+README.md
+  s_a7943843d4809e::t_17e480025c0b24 60
+  s_a7943843d4809e::t_d99e3ea89ad4ce 79-82
+src/phoenix/loader.rs
+  s_a7943843d4809e::t_4887d2fbdab80a 1
+scripts/patch-android-startup.py
+  s_a7943843d4809e::t_d411daef73abe1 1-43
+scripts/build-android.sh
+  s_a7943843d4809e::t_70e49a2d921094 93-99,115-125,131,133,138-146,151
+tools/workshop-patcher/src/main.rs
+  s_a7943843d4809e::t_d37410aefcf6c4 162-175
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "591930327afc9774b81b721c47ade0272b69fcc4",
+  "prompts": {},
+  "sessions": {
+    "s_a7943843d4809e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23349-d0c8-7e51-a6ca-c95eb2e415c3",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Wolfkid200444 <32025746+Wolfkid200444@users.noreply.github.com>"
+    }
+  }
+}
