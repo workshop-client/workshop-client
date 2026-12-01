@@ -1,4 +1,5 @@
 //! Workshop Android APK merger and loader packager.
+mod access;
 mod arsc;
 mod bytes;
 mod manifest;
@@ -7,6 +8,7 @@ use anyhow::{Context, Result, bail};
 use std::{
     borrow::Cow,
     collections::HashSet,
+    env,
     fs::{self, File},
     io::{Read, Write},
     path::PathBuf,
@@ -198,6 +200,18 @@ fn main() -> Result<()> {
 
             buf.clear();
             entry.read_to_end(&mut buf)?;
+            if name == access::LIBRARY {
+                if env::var_os("WORKSHOP_ACCESS_OVERRIDE").as_deref()
+                    == Some(std::ffi::OsStr::new("0"))
+                {
+                    println!("{name}: access override disabled");
+                } else {
+                    let address = access::apply(&mut buf)
+                        .with_context(|| format!("patching {name}"))?;
+                    println!("{name}: access evaluator {address:#x} returns true");
+                }
+            }
+
             if name == "AndroidManifest.xml" && rewrite_manifest {
                 if split_index != 0 {
                     bail!("the first APK must contain AndroidManifest.xml");
