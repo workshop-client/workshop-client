@@ -988,12 +988,13 @@ pub fn push_review_delete(parent: Div, id: &str, action_id: u64, review_key: usi
     let hovered =
         review_hovered(review_key) && HOVERED_DELETE.load(Ordering::Acquire) == review_key;
     let mut button = icon_shell(24.0, hovered);
-    if w().svg.is_some() && attach_click(&mut button, action_id) {
-        if let Some(icon) = svg_icon("icons/Trash.svg", 15.0, TRASH_RED) {
-            attach_hover(&mut button, review_key, &DELETE_HOVER_VTBL);
-            button = push_any(button, icon);
-            return push(parent, button);
-        }
+    if w().svg.is_some()
+        && attach_click(&mut button, action_id)
+        && let Some(icon) = svg_icon("icons/Trash.svg", 15.0, TRASH_RED)
+    {
+        attach_hover(&mut button, review_key, &DELETE_HOVER_VTBL);
+        button = push_any(button, icon);
+        return push(parent, button);
     }
     push_profile_icon(parent, id, "Delete", BtnVariant::Critical, action_id)
 }
