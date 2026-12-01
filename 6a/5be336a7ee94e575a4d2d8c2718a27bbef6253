@@ -1,0 +1,16 @@
+tools/workshop-patcher/src/access.rs
+  h_0d2b7dea709e7c 1-132
+tools/workshop-patcher/src/main.rs
+  h_0d2b7dea709e7c 2,11,203-214
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6a5be336a7ee94e575a4d2d8c2718a27bbef6253",
+  "prompts": {},
+  "humans": {
+    "h_0d2b7dea709e7c": {
+      "author": "Wolfkid200444 <32025746+Wolfkid200444@users.noreply.github.com>"
+    }
+  }
+}
