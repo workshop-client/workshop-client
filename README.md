@@ -1,9 +1,9 @@
 # Workshop Client
 
 > [!WARNING]
-> **Work in Progress (WIP):** Workshop Client is under active early development. Features, plugin APIs, and native hooks are incomplete and subject to breaking changes. It currently only supports Linux x64 Discord Phoenix build `0.1.0-dev.20261123093910.gb71ec80`.
+> **Work in Progress (WIP):** Workshop Client is under active early development. Features, plugin APIs, and native hooks are incomplete and subject to breaking changes. The Linux launcher supports Discord Phoenix x64 build `0.1.0-dev.20261123093910.gb71ec80`.
 
-A Linux-first Discord Phoenix client mod with sandboxed WebAssembly (WASM) plugins.
+A Discord Phoenix client mod with sandboxed WebAssembly (WASM) plugins.
 
 Workshop launches Discord Phoenix through a native Linux loader (`libworkshop_client.so`) and runs WASM plugins inside the Phoenix process on a dedicated worker thread.
 
@@ -47,6 +47,23 @@ cargo run -- inspect /path/to/Discord.AppImage
 
 > [!NOTE]
 > `cargo build` builds both the launcher and `libworkshop_client.so`—keep them together when copying builds. If the project path contains spaces, the launcher automatically stages the shared library under `~/.local/lib/workshop-client` for `LD_PRELOAD`.
+
+## Windows development (x64)
+
+Use the Rust MSVC toolchain with the Visual Studio C++ build tools and Windows SDK.
+In PowerShell, build the standalone WASM host and run the example plugin:
+
+```powershell
+rustup target add wasm32-unknown-unknown
+cargo build --locked
+cargo run --locked -- run-plugin examples/hello/plugin.wat
+```
+
+The Windows build runs the developer CLI outside Discord. Phoenix launch, hooks,
+and in-client UI still need Windows adapters. macOS is a future target.
+Workshop stores Windows data under `%LOCALAPPDATA%\workshop-client`.
+Network diagnostics use `curl.exe`. Image conversion also uses ImageMagick
+(`magick.exe`) and FFmpeg (`ffmpeg.exe` for MP4) on `PATH`.
 
 ## Android Setup (ARM64)
 

@@ -1,4 +1,6 @@
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use phoenix_sigs::{desktop, file::BinaryFile};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn main() -> anyhow::Result<()> {
     let path = std::env::args().nth(1).ok_or_else(|| {
         anyhow::anyhow!(
@@ -50,4 +52,9 @@ fn main() -> anyhow::Result<()> {
         desktop::settings_section(image).map(|s| (s.func, s.page_offset))
     );
     Ok(())
+}
+
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+fn main() -> anyhow::Result<()> {
+    anyhow::bail!("The settings probe requires Linux x86-64");
 }

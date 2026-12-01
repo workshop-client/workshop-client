@@ -42,35 +42,65 @@ pub fn app_dir() -> PathBuf {
     PathBuf::from("/data/data").join(package).join("files")
 }
 
+#[cfg(target_os = "windows")]
+fn windows_app_dir() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("USERPROFILE")
+                .filter(|path| !path.is_empty())
+                .map(|profile| PathBuf::from(profile).join("AppData").join("Local"))
+        })
+        .unwrap_or_else(std::env::temp_dir)
+        .join("workshop-client")
+}
+
+#[cfg(not(any(target_os = "android", target_os = "windows")))]
+fn xdg_dir(variable: &str, fallback: &str) -> PathBuf {
+    std::env::var_os(variable)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(fallback)
+        })
+        .join("workshop-client")
+}
+
 pub fn data_dir() -> PathBuf {
     #[cfg(target_os = "android")]
     {
         app_dir().join("workshop")
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "windows")]
     {
-        std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share")
-            })
-            .join("workshop-client")
+        windows_app_dir()
+    }
+    #[cfg(not(any(target_os = "android", target_os = "windows")))]
+    {
+        xdg_dir("XDG_DATA_HOME", ".local/share")
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn cache_dir() -> PathBuf {
+    #[cfg(target_os = "windows")]
+    {
+        windows_app_dir().join("cache")
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        xdg_dir("XDG_CACHE_HOME", ".cache")
     }
 }
 
 fn path() -> PathBuf {
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "windows"))]
     {
         data_dir().join("settings.json")
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "windows")))]
     {
-        std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config")
-            })
-            .join("workshop-client/settings.json")
+        xdg_dir("XDG_CONFIG_HOME", ".config").join("settings.json")
     }
 }
 static CONFIG: LazyLock<Mutex<Config>> = LazyLock::new(|| {
